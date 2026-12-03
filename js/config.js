@@ -6,11 +6,11 @@
 
 // 1) Firebase 콘솔 > 프로젝트 설정 > 내 앱(웹)에서 복사한 값
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  databaseURL: "YOUR_DATABASE_URL",
-  projectId: "YOUR_PROJECT_ID",
-  appId: "YOUR_APP_ID",
+  apiKey: "AIzaSyBaeGkhiv1wmEfjqPsvUx_CtGWi78cGF0U",
+  authDomain: "yurak-webapp-gallery.firebaseapp.com",
+  databaseURL: "https://yurak-webapp-gallery-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "yurak-webapp-gallery",
+  appId: "1:175264405658:web:eb9e0e9cab7099a47de723",
 };
 
 // 2) 학교 구글 계정 도메인
