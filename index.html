@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko" data-personality="brand">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f4fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131218" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="유락여자중학교 2학년 학생들이 제미나이 캔버스로 만든 웹앱 전시관">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%236847d6%22/%3E%3Crect x=%227%22 y=%229%22 width=%2218%22 height=%2214%22 rx=%222%22 fill=%22none%22 stroke=%22white%22 stroke-width=%222.4%22/%3E%3C/svg%3E">
+  <title>2학년 웹앱 전시관</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/controls.css">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/index.js"></script>
+</head>
+<body>
+  <!-- 입구 -->
+  <section class="gate" id="gate" hidden aria-labelledby="gateTitle">
+    <div class="gate-card">
+      <div class="poster">
+        <p class="poster-kicker">유락여자중학교 2학년</p>
+        <h1 class="poster-title" id="gateTitle">웹앱<br>전시관</h1>
+        <hr class="poster-rule">
+        <p class="poster-lead">친구들이 제미나이 캔버스로 만든 웹앱을 구경하고 응원해요</p>
+      </div>
+      <button type="button" class="dt-btn dt-btn--primary dt-btn--l dt-btn--block" data-signin>구글 계정으로 입장하기</button>
+      <p class="gate-note" id="gateNote">학교 구글 계정으로 로그인하면 돼요</p>
+      <p class="gate-error" data-gate-error role="alert"></p>
+    </div>
+  </section>
+
+  <!-- 전시관 -->
+  <div id="app" hidden>
+    <header class="topbar" id="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="./">웹앱 전시관 <small>유락여중 2학년</small></a>
+        <div class="topbar-right">
+          <span class="vote-left num" id="voteLeft" aria-live="polite"></span>
+          <button type="button" class="dt-btn dt-btn--ghost dt-btn--s" id="logoutBtn">로그아웃</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="page">
+      <section class="hero" aria-labelledby="heroTitle">
+        <div>
+          <p class="hero-kicker">유락여자중학교 2학년 기획 전시</p>
+          <h1 class="hero-title" id="heroTitle">2학년 웹앱 전시관</h1>
+          <p class="hero-lead">제미나이 캔버스로 만든 웹앱을 전시하고 있어요. 마음에 드는 작품에 스티커를 붙이고, 가장 좋은 작품 5개에 투표해 주세요.</p>
+          <div class="hero-actions">
+            <button type="button" class="dt-btn dt-btn--primary dt-btn--l" id="uploadBtn">내 작품 올리기</button>
+            <p class="hint" id="uploadHint"></p>
+          </div>
+        </div>
+        <div class="hero-count">
+          <div class="big" id="workCount">0<small>점</small></div>
+          <p>지금 전시 중인 작품</p>
+        </div>
+        <ul class="status-line" id="statusLine" aria-label="운영 상태"></ul>
+      </section>
+
+      <section class="toolbar" aria-label="작품 고르기">
+        <div class="class-tabs scroll-x" role="tablist" aria-label="반" id="classTabs"></div>
+        <div class="filter-row">
+          <div class="search" id="searchBox">
+            <input type="search" id="search" placeholder="제목이나 이름으로 찾기" aria-label="작품 찾기" autocomplete="off" enterkeyhint="search">
+          </div>
+          <div class="sort-wrap scroll-x">
+            <div class="dt-seg" role="radiogroup" aria-label="정렬" id="sortSeg">
+              <label><input type="radio" name="sort" value="new" checked><span>최신순</span></label>
+              <label><input type="radio" name="sort" value="popular"><span>반응순</span></label>
+              <label><input type="radio" name="sort" value="random"><span>랜덤</span></label>
+              <label><input type="radio" name="sort" value="number"><span>번호순</span></label>
+            </div>
+          </div>
+        </div>
+        <p class="result-line" id="resultLine" aria-live="polite"></p>
+      </section>
+
+      <ul class="grid" id="grid" aria-label="작품 목록"></ul>
+
+      <footer class="foot">
+        <p>작품을 누르면 자세히 볼 수 있고, 웹앱은 새 탭에서 열려요.</p>
+        <p>유락여자중학교 2학년</p>
+      </footer>
+    </main>
+  </div>
+
+  <dialog class="sheet detail" id="detail" aria-labelledby="dTitle"></dialog>
+  <dialog class="sheet" id="upload" aria-labelledby="uTitle"></dialog>
+</body>
+</html>

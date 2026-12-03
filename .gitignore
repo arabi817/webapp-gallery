@@ -1,0 +1,5 @@
+# 공개 사이트에 올리지 않는 파일
+# 규칙 파일에는 관리자 이메일이 들어가요. Firebase 콘솔에만 붙여 넣어요.
+database.rules.json
+설치안내.md
+.claude/

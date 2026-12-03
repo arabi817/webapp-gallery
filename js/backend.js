@@ -1,0 +1,277 @@
+// 데이터 층: Firebase(Realtime Database + Auth)와 데모(localStorage)를 같은 모양으로 다룬다.
+// 화면 코드는 db.listen / db.get / db.set / db.update / db.remove / auth.* 만 쓴다.
+import {
+  firebaseConfig, isDemo, adminEmails, SCHOOL_DOMAIN, ONLY_SCHOOL_ACCOUNTS, FIREBASE_VERSION, VOTE_LIMIT,
+} from "./config.js";
+
+export const TS = { ".sv": "timestamp" };
+
+const DEMO_ACCOUNTS = {
+  student: { uid: "demo-me", email: `student@${SCHOOL_DOMAIN}`, name: "나유락", emailVerified: true },
+  teacher: { uid: "demo-teacher", email: `teacher@${SCHOOL_DOMAIN}`, name: "담임 선생님", emailVerified: true },
+};
+
+// 데모에서만 쓰는 관리자 판별. 진짜 관리자는 database.rules.json 맨 위 줄의 이메일로 정해지고,
+// 로그인한 뒤 관리자만 읽을 수 있는 곳을 읽어 보고 판별해요(auth.isAdmin). 그래서 공개 사이트에 이메일을 적지 않아요.
+export function isAdminEmail(email) {
+  if (!email) return false;
+  const e = email.toLowerCase();
+  if (isDemo && e === DEMO_ACCOUNTS.teacher.email) return true;
+  return adminEmails.some((a) => a.toLowerCase() === e);
+}
+export function isSchoolEmail(email) {
+  return !!email && email.toLowerCase().endsWith("@" + SCHOOL_DOMAIN);
+}
+// 들어올 수 있는 계정인지: 제한을 풀어 두면 모든 구글 계정
+export function isAllowedEmail(email) {
+  if (!email) return false;
+  return !ONLY_SCHOOL_ACCOUNTS || isSchoolEmail(email) || isAdminEmail(email);
+}
+
+export async function createBackend({ demoRole = "student" } = {}) {
+  return isDemo ? createDemoBackend(demoRole) : createFirebaseBackend();
+}
+
+/* ------------------------------------------------------------------ */
+/*  Firebase                                                           */
+/* ------------------------------------------------------------------ */
+async function createFirebaseBackend() {
+  const base = `https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}/`;
+  const [{ initializeApp }, A, D] = await Promise.all([
+    import(base + "firebase-app.js"),
+    import(base + "firebase-auth.js"),
+    import(base + "firebase-database.js"),
+  ]);
+  const app = initializeApp(firebaseConfig);
+  const auth = A.getAuth(app);
+  const rtdb = D.getDatabase(app);
+  auth.languageCode = "ko";
+
+  const mapUser = (u) =>
+    u ? { uid: u.uid, email: u.email || "", name: u.displayName || "", emailVerified: u.emailVerified } : null;
+
+  // 리디렉트 로그인에서 돌아왔을 때 생긴 오류를 잡아 둔다
+  let redirectError = null;
+  A.getRedirectResult(auth).catch((e) => { redirectError = e; });
+
+  // 무료 요금제는 동시 접속이 100개까지라서, 화면을 오래 안 보고 있으면 연결을 잠시 끊는다
+  let offlineTimer = null;
+  function enableAutoOffline(ms = 60000) {
+    document.addEventListener("visibilitychange", () => {
+      clearTimeout(offlineTimer);
+      if (document.hidden) offlineTimer = setTimeout(() => D.goOffline(rtdb), ms);
+      else D.goOnline(rtdb);
+    });
+  }
+
+  return {
+    mode: "firebase",
+    auth: {
+      onChange(cb) {
+        return A.onAuthStateChanged(auth, (u) => cb(mapUser(u)));
+      },
+      get redirectError() { return redirectError; },
+      async signIn({ schoolHint = false } = {}) {
+        const provider = new A.GoogleAuthProvider();
+        const params = { prompt: "select_account" };
+        if (schoolHint && ONLY_SCHOOL_ACCOUNTS) params.hd = SCHOOL_DOMAIN;
+        provider.setCustomParameters(params);
+        try {
+          await A.signInWithPopup(auth, provider);
+        } catch (e) {
+          if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
+            await A.signInWithRedirect(auth, provider);
+            return;
+          }
+          if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") return;
+          throw e;
+        }
+      },
+      signOut: () => A.signOut(auth),
+      // 관리자만 읽을 수 있는 /users 를 한 줄 읽어 본다. 막히면 관리자가 아니다.
+      async isAdmin(u) {
+        if (!u) return false;
+        if (isAdminEmail(u.email)) return true;
+        try {
+          await D.get(D.query(D.ref(rtdb, "users"), D.limitToFirst(1)));
+          return true;
+        } catch (e) {
+          if (/permission/i.test(String((e && (e.code || e.message)) || ""))) return false;
+          throw e;
+        }
+      },
+    },
+    db: {
+      listen(path, cb, onError) {
+        return D.onValue(D.ref(rtdb, path), (s) => cb(s.val()), (e) => onError && onError(e));
+      },
+      async get(path) { return (await D.get(D.ref(rtdb, path))).val(); },
+      set: (path, val) => D.set(D.ref(rtdb, path), val),
+      update: (updates) => D.update(D.ref(rtdb), updates),
+      remove: (path) => D.remove(D.ref(rtdb, path)),
+      newKey: (path) => D.push(D.ref(rtdb, path)).key,
+      TS: D.serverTimestamp(),
+      enableAutoOffline,
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  데모: localStorage에 나무 모양 데이터를 두고 세 페이지가 함께 쓴다   */
+/* ------------------------------------------------------------------ */
+const DEMO_KEY = "yurak-gallery-demo-v2";
+const DEMO_LOGIN_KEY = "yurak-gallery-demo-login-";
+
+async function createDemoBackend(role) {
+  const { buildDemoData } = await import("./demo-data.js");
+  let tree = loadTree() || buildDemoData();
+  saveTree();
+
+  function loadTree() {
+    try { return JSON.parse(localStorage.getItem(DEMO_KEY)); } catch { return null; }
+  }
+  function saveTree() {
+    try { localStorage.setItem(DEMO_KEY, JSON.stringify(tree)); }
+    catch (e) { console.warn("데모 저장 공간이 가득 찼어요", e); }
+  }
+  const split = (p) => String(p).split("/").filter(Boolean);
+  function getAt(path) {
+    let node = tree;
+    for (const k of split(path)) {
+      if (node == null || typeof node !== "object") return null;
+      node = node[k];
+    }
+    return node === undefined ? null : node;
+  }
+  function resolveTS(v) {
+    if (v && typeof v === "object") {
+      if (v[".sv"] === "timestamp") return Date.now();
+      const out = Array.isArray(v) ? [] : {};
+      for (const [k, x] of Object.entries(v)) out[k] = resolveTS(x);
+      return out;
+    }
+    return v;
+  }
+  function setAt(path, val) {
+    const keys = split(path);
+    if (!keys.length) { tree = val ?? {}; return; }
+    val = resolveTS(val);
+    const stack = [];
+    let node = tree;
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (node[keys[i]] == null || typeof node[keys[i]] !== "object") {
+        if (val == null) return;
+        node[keys[i]] = {};
+      }
+      stack.push([node, keys[i]]);
+      node = node[keys[i]];
+    }
+    const last = keys[keys.length - 1];
+    if (val == null || (typeof val === "object" && !Object.keys(val).length)) delete node[last];
+    else node[last] = val;
+    // 비어 버린 부모를 지운다 (Firebase와 같은 동작)
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const [parent, k] = stack[i];
+      if (parent[k] && typeof parent[k] === "object" && !Object.keys(parent[k]).length) delete parent[k];
+      else break;
+    }
+  }
+
+  const listeners = new Set();
+  const overlaps = (a, b) => {
+    const x = split(a), y = split(b);
+    const n = Math.min(x.length, y.length);
+    for (let i = 0; i < n; i++) if (x[i] !== y[i]) return false;
+    return true;
+  };
+  function notify(paths) {
+    for (const l of listeners) {
+      if (!paths || paths.some((p) => overlaps(p, l.path))) {
+        const v = getAt(l.path);
+        l.cb(v == null ? null : structuredClone(v));
+      }
+    }
+  }
+  window.addEventListener("storage", (e) => {
+    if (e.key !== DEMO_KEY) return;
+    tree = loadTree() || {};
+    notify(null);
+  });
+
+  // 데모용 간단한 규칙 흉내 (진짜 규칙은 database.rules.json)
+  function check(path, val, user) {
+    if (!user) throw permission();
+    if (isAdminEmail(user.email)) return;
+    const k = split(path);
+    const s = getAt("settings") || {};
+    if (k[0] === "works" || k[0] === "thumbs") {
+      if (k[1] !== user.uid) throw permission();
+      if (val != null && !s.submitOpen) throw permission();
+    }
+    if (k[0] === "votes") {
+      if (k[1] !== user.uid) throw permission();
+      if (!s.votingOpen) throw permission();
+      const v = k.length === 2 ? val : null;
+      if (v) {
+        const keys = Object.keys(v), ids = Object.values(v);
+        if (keys.length > VOTE_LIMIT || keys.some((x) => !/^s[1-5]$/.test(x))) throw permission();
+        if (ids.includes(user.uid) || new Set(ids).size !== ids.length) throw permission();
+      }
+    }
+    if (k[0] === "comments" && val != null && !s.commentsOpen) throw permission();
+    if (k[0] === "hidden" || k[0] === "settings") throw permission();
+  }
+  const permission = () => Object.assign(new Error("PERMISSION_DENIED"), { code: "PERMISSION_DENIED" });
+
+  let user = null;
+  try { if (localStorage.getItem(DEMO_LOGIN_KEY + role)) user = DEMO_ACCOUNTS[role]; } catch {}
+  const authListeners = new Set();
+  const emitAuth = () => authListeners.forEach((cb) => cb(user ? { ...user } : null));
+  const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+
+  return {
+    mode: "demo",
+    resetDemo() {
+      tree = buildDemoData();
+      saveTree();
+      notify(null);
+    },
+    auth: {
+      onChange(cb) { authListeners.add(cb); setTimeout(() => cb(user ? { ...user } : null), 0); return () => authListeners.delete(cb); },
+      redirectError: null,
+      async signIn() {
+        await wait(250);
+        user = DEMO_ACCOUNTS[role];
+        localStorage.setItem(DEMO_LOGIN_KEY + role, "1");
+        emitAuth();
+      },
+      async signOut() {
+        user = null;
+        localStorage.removeItem(DEMO_LOGIN_KEY + role);
+        emitAuth();
+      },
+      async isAdmin(u) { return !!u && isAdminEmail(u.email); },
+    },
+    db: {
+      listen(path, cb) {
+        const l = { path, cb };
+        listeners.add(l);
+        setTimeout(() => { if (listeners.has(l)) { const v = getAt(path); cb(v == null ? null : structuredClone(v)); } }, 30);
+        return () => listeners.delete(l);
+      },
+      async get(path) { await wait(40); const v = getAt(path); return v == null ? null : structuredClone(v); },
+      async set(path, val) { await wait(); check(path, val, user); setAt(path, val); saveTree(); notify([path]); },
+      async update(updates) {
+        await wait();
+        for (const [p, v] of Object.entries(updates)) check(p, v, user);
+        for (const [p, v] of Object.entries(updates)) setAt(p, v);
+        saveTree();
+        notify(Object.keys(updates));
+      },
+      async remove(path) { await wait(); check(path, null, user); setAt(path, null); saveTree(); notify([path]); },
+      newKey() { return "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); },
+      TS,
+      enableAutoOffline() {},
+    },
+  };
+}

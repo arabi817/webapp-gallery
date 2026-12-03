@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark" data-personality="brand">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0f0e14">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%236847d6%22/%3E%3Crect x=%227%22 y=%229%22 width=%2218%22 height=%2214%22 rx=%222%22 fill=%22none%22 stroke=%22white%22 stroke-width=%222.4%22/%3E%3C/svg%3E">
+  <title>웹앱 전시관 TV</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/controls.css">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/tv.css">
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
+  <script type="module" src="js/tv.js"></script>
+</head>
+<body class="tv">
+  <section class="gate" id="gate" hidden aria-labelledby="gateTitle">
+    <div class="gate-card">
+      <div class="poster">
+        <p class="poster-kicker">교실 TV 화면</p>
+        <h1 class="poster-title" id="gateTitle">웹앱<br>전시관</h1>
+        <hr class="poster-rule">
+        <p class="poster-lead">작품을 크게 넘겨 보고, 실시간 투표 순위를 함께 봐요</p>
+      </div>
+      <button type="button" class="dt-btn dt-btn--primary dt-btn--l dt-btn--block" data-signin>선생님 계정으로 로그인하기</button>
+      <p class="gate-note" id="gateNote">관리자로 등록한 구글 계정만 들어올 수 있어요</p>
+      <p class="gate-error" data-gate-error role="alert"></p>
+    </div>
+  </section>
+
+  <div class="tv-app" id="app" hidden>
+    <main class="stage">
+      <header class="stage-head">
+        <p class="stage-brand">2학년 웹앱 전시관</p>
+        <p class="stage-count num" id="slideCount"></p>
+      </header>
+
+      <div class="slide" id="slide" aria-live="polite">
+        <div class="slide-frame"><div class="frame"><div class="thumb" id="slideThumb"><img alt=""><span class="ph"></span></div></div></div>
+        <div class="slide-label" id="slideLabel"></div>
+      </div>
+
+      <div class="progress" aria-hidden="true"><i id="prog"></i></div>
+
+      <div class="controls" role="toolbar" aria-label="슬라이드 조작">
+        <button type="button" class="tv-btn" id="prevBtn" aria-label="이전 작품" aria-keyshortcuts="ArrowLeft"></button>
+        <button type="button" class="tv-btn tv-btn--main" id="playBtn" aria-keyshortcuts="Space"></button>
+        <button type="button" class="tv-btn" id="nextBtn" aria-label="다음 작품" aria-keyshortcuts="ArrowRight"></button>
+        <span class="ctl-sep"></span>
+        <label class="ctl-label" for="clsSel">반</label>
+        <select id="clsSel"></select>
+        <div class="dt-seg" role="radiogroup" aria-label="넘기는 속도" id="speedSeg">
+          <label><input type="radio" name="speed" value="6"><span>6초</span></label>
+          <label><input type="radio" name="speed" value="10" checked><span>10초</span></label>
+          <label><input type="radio" name="speed" value="15"><span>15초</span></label>
+        </div>
+        <span class="ctl-sep"></span>
+        <button type="button" class="tv-btn" id="fsBtn" aria-label="전체 화면" aria-keyshortcuts="F"></button>
+        <p class="ctl-hint">방향키로 넘기고, 스페이스바로 멈춰요</p>
+      </div>
+    </main>
+
+    <aside class="board" aria-labelledby="boardTitle">
+      <div class="board-head">
+        <h2 id="boardTitle">실시간 투표 TOP 10</h2>
+        <span class="vote-state" id="voteState"></span>
+      </div>
+      <ol class="rank-list" id="rankList"></ol>
+      <button type="button" class="dt-btn dt-btn--weak dt-btn--l dt-btn--block" id="hideRankBtn"></button>
+      <div class="qr-box">
+        <div class="qr" id="qr" aria-hidden="true"></div>
+        <div>
+          <p class="qr-title">태블릿 카메라로 찍으면<br>전시관이 열려요</p>
+          <p class="qr-url" id="qrUrl"></p>
+        </div>
+      </div>
+    </aside>
+  </div>
+</body>
+</html>

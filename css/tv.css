@@ -1,0 +1,114 @@
+/* 교실 TV 화면: 어두운 바탕, 큰 글씨. 1920×1080과 1280×720 모두 한 화면에 들어오게 vw, vh로 크기를 정한다 */
+[data-theme="dark"] {
+  --bg: #0f0e14;
+  --surface: #1a1922;
+  --surface-raised: #24232e;
+  --text-strong: #f2f0f7;
+  --text: #cdc9d8;
+  --text-muted: #9d98ab;
+}
+body.tv { background: var(--bg); }
+/* 데모 안내 띠가 있어도 한 화면에 딱 맞게 */
+body.tv.is-live { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+body.tv.is-live .tv-app { flex: 1 1 auto; min-height: 0; height: auto; }
+.tv-app {
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(20rem, 29vw, 34rem);
+  gap: clamp(1rem, 1.6vw, 2rem);
+  height: 100dvh; padding: clamp(1rem, 2vw, 2.5rem); overflow: hidden;
+}
+
+/* ---------- 왼쪽: 슬라이드 ---------- */
+.stage { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: clamp(0.75rem, 1.4vh, 1.25rem); min-width: 0; min-height: 0; }
+.stage-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.stage-brand { margin: 0; font-family: var(--font-display); font-weight: 700; font-size: clamp(1.125rem, 1.5vw, 1.75rem); color: var(--text-strong); }
+.stage-count { margin: 0; font-size: clamp(1rem, 1.2vw, 1.375rem); color: var(--text-muted); }
+
+.slide { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: clamp(0.75rem, 2vh, 1.75rem); min-height: 0; transition: opacity var(--dur) var(--ease); }
+.slide.is-changing { opacity: 0; }
+.slide-frame { min-height: 0; display: grid; place-items: center start; }
+.slide-frame .frame { height: 100%; max-height: 100%; max-width: 100%; aspect-ratio: 16 / 10; width: auto; border-radius: clamp(10px, 1vw, 18px); background: #1d1c26; }
+.slide-frame .frame::after { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.slide-label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem 2rem; align-items: end; }
+.slide-label .label-top .cls-badge, .slide-label .label-top .work-no { font-size: clamp(0.875rem, 1vw, 1.125rem); }
+.slide-label .cls-badge { height: auto; padding: 0.25em 0.6em; }
+.slide-title { margin-top: 0.35rem; font-size: clamp(2rem, 3.4vw, 4.25rem); line-height: 1.15; color: var(--text-strong); letter-spacing: -0.03em; }
+.slide-artist { margin: 0.4rem 0 0; font-size: clamp(1.125rem, 1.5vw, 1.75rem); color: var(--text); }
+.slide-desc { margin: 0.5rem 0 0; font-size: clamp(1rem, 1.15vw, 1.375rem); color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 60rem; }
+.slide-react { display: grid; gap: 0.5rem; justify-items: end; text-align: right; }
+.slide-react .total { font-family: var(--font-display); font-size: clamp(2rem, 3vw, 3.5rem); line-height: 1; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.slide-react .total small { font-family: var(--font); font-size: clamp(0.875rem, 1vw, 1.125rem); color: var(--text-muted); margin-left: 0.4rem; }
+.slide-react .kinds { display: flex; gap: 0.75rem; font-size: clamp(0.875rem, 1vw, 1.125rem); color: var(--text); font-variant-numeric: tabular-nums; }
+.slide-react .kinds span { display: inline-flex; align-items: center; gap: 4px; }
+.slide-react .kinds .ic { width: 1.2em; height: 1.2em; color: var(--text-muted); }
+.slide-empty { display: grid; place-content: center; text-align: center; gap: 0.75rem; color: var(--text-muted); font-size: clamp(1.25rem, 1.6vw, 1.75rem); }
+.slide-empty h2 { font-size: clamp(2rem, 3vw, 3.25rem); color: var(--text-strong); }
+
+.progress { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.progress i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.tv-btn { display: inline-grid; place-items: center; width: 3rem; height: 3rem; border: 0; border-radius: 12px; background: rgba(255, 255, 255, 0.08); color: var(--text-strong); cursor: pointer; }
+.tv-btn .ic { width: 1.5rem; height: 1.5rem; }
+.tv-btn--main { width: 3.5rem; height: 3.5rem; border-radius: 50%; background: var(--text-strong); color: var(--bg); }
+@media (hover: hover) and (pointer: fine) { .tv-btn:hover { background: rgba(255, 255, 255, 0.16); } .tv-btn--main:hover { background: #ffffff; } }
+.tv-btn:active { scale: 0.95; }
+.ctl-sep { width: 1px; height: 1.75rem; background: rgba(255, 255, 255, 0.12); margin: 0 0.25rem; }
+.ctl-label { font-size: var(--fs-small); color: var(--text-muted); }
+#clsSel { width: auto; min-width: 6.5rem; }
+.ctl-hint { margin: 0 0 0 auto; font-size: var(--fs-small); color: var(--text-muted); }
+@media (max-width: 1439px) { .ctl-hint { display: none; } }
+
+/* ---------- 오른쪽: 순위판 ---------- */
+.board { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: clamp(0.75rem, 1.5vh, 1.25rem); min-height: 0; padding: clamp(1rem, 1.6vw, 1.75rem); border-radius: clamp(14px, 1.2vw, 22px); background: var(--surface); }
+.board-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.board-head h2 { font-size: clamp(1.25rem, 1.6vw, 1.875rem); color: var(--text-strong); }
+.vote-state { display: inline-flex; align-items: center; gap: 6px; padding: 0.3em 0.8em; border-radius: 999px; background: rgba(255, 255, 255, 0.08); font-size: clamp(0.8125rem, 0.9vw, 1rem); color: var(--text); white-space: nowrap; }
+.vote-state i { width: 8px; height: 8px; border-radius: 50%; background: var(--positive); }
+.vote-state.is-off i { background: var(--text-disabled); }
+
+.rank-list { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: clamp(0.35rem, 0.9vh, 0.75rem); min-height: 0; overflow: hidden; }
+.rank-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "medal name votes" "medal bar bar"; gap: 0.2rem 0.75rem; align-items: center; }
+.medal { grid-area: medal; display: grid; place-items: center; width: clamp(2rem, 2.4vw, 2.75rem); aspect-ratio: 1; border-radius: 50%; background: rgba(255, 255, 255, 0.08); color: var(--text-strong); font-weight: 700; font-size: clamp(0.875rem, 1vw, 1.125rem); font-variant-numeric: tabular-nums; }
+.medal.r1 { background: #f2c14e; color: #2b2000; }
+.medal.r2 { background: #cfd6e1; color: #1d2430; }
+.medal.r3 { background: #dc9d6f; color: #2e1607; }
+.rank-name { grid-area: name; min-width: 0; font-size: clamp(0.9375rem, 1.15vw, 1.375rem); font-weight: 600; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-name small { font-weight: 400; color: var(--text-muted); margin-left: 0.4em; font-size: 0.8em; }
+.rank-votes { grid-area: votes; font-size: clamp(0.9375rem, 1.15vw, 1.375rem); font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.rank-votes small { font-size: max(0.75em, 0.75rem); font-weight: 400; color: var(--text-muted); margin-left: 2px; }
+.rank-bar { grid-area: bar; height: clamp(6px, 0.8vh, 10px); border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.rank-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur-slow) var(--ease); }
+.rank-item.top .rank-bar i { background: color-mix(in oklch, var(--accent) 60%, #f4b8d0); }
+.rank-hidden { display: grid; place-content: center; justify-items: center; gap: 0.75rem; text-align: center; color: var(--text-muted); font-size: clamp(1rem, 1.2vw, 1.375rem); }
+.rank-hidden .ic { width: 3rem; height: 3rem; color: var(--text-muted); }
+.rank-hidden strong { font-size: clamp(1.25rem, 1.6vw, 1.75rem); color: var(--text-strong); font-weight: 700; }
+.rank-empty { color: var(--text-muted); font-size: clamp(1rem, 1.2vw, 1.25rem); padding: 1rem 0; }
+
+.qr-box { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1rem; align-items: center; padding-top: clamp(0.75rem, 1.5vh, 1.25rem); border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.qr { width: clamp(6.5rem, 8.5vw, 10rem); aspect-ratio: 1; padding: 0.5rem; border-radius: 12px; background: #ffffff; }
+.qr img, .qr canvas { width: 100% !important; height: 100% !important; display: block; }
+.qr-title { margin: 0; font-size: clamp(1rem, 1.2vw, 1.375rem); font-weight: 600; color: var(--text-strong); line-height: 1.4; }
+.qr-url { margin: 0.4rem 0 0; font-size: clamp(0.8125rem, 0.9vw, 1rem); color: var(--text-muted); overflow-wrap: anywhere; }
+
+/* 높이가 낮은 화면(1280×720, 배율 150% 노트북): 순위판을 촘촘하게 */
+@media (max-height: 800px) and (min-width: 900px) {
+  .board { gap: 0.625rem; }
+  .rank-list { gap: 0.3rem; }
+  .rank-item { gap: 0.1rem 0.6rem; }
+  .medal { width: 1.75rem; font-size: 0.8125rem; }
+  .rank-name, .rank-votes { font-size: 0.9375rem; }
+  .rank-bar { height: 5px; }
+  #hideRankBtn { height: 2.5rem; font-size: 0.9375rem; }
+  .qr { width: 5.5rem; padding: 0.375rem; }
+  .qr-box { padding-top: 0.625rem; }
+  .qr-title { font-size: 0.9375rem; }
+}
+
+/* 좁은 화면(교사 노트북 미리보기 등): 위아래로 쌓기 */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  body.tv.is-live { display: block; height: auto; overflow: visible; }
+  .tv-app { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 100dvh; overflow: visible; }
+  .stage { grid-template-rows: auto auto auto auto; }
+  .slide-frame .frame { width: 100%; height: auto; }
+  .rank-list { overflow: visible; }
+}

@@ -1,0 +1,469 @@
+// 관리자 화면
+import { isDemo, CLASS_COUNT, REACTIONS, DEFAULT_SETTINGS, DEFAULT_BANNED_WORDS } from "./config.js";
+import { createBackend } from "./backend.js";
+import {
+  $, $$, esc, fmt, ICON, mountDemoBanner, toast, confirmDialog, parseBannedWords, workNo, clsBadge,
+  clockText, countReactions, assignRanks, tallyVotes, createThumbLoader, bindGate, downloadCSV,
+  voteIds, isClassOnly, SCOPE_LABEL,
+} from "./common.js";
+
+mountDemoBanner("예시 모드예요. 이 기기에만 저장되고, 선생님 계정으로 들어가요.");
+if (isDemo) {
+  $("[data-signin]").textContent = "예시 선생님으로 로그인하기";
+  $("#gateNote").textContent = "예시 모드에서는 로그인 없이 둘러볼 수 있어요";
+}
+
+const backend = await createBackend({ demoRole: "teacher" });
+const { db, auth } = backend;
+const thumbs = createThumbLoader(db);
+
+const D = { settings: null, users: {}, works: {}, hidden: {}, reactions: {}, votes: {}, comments: {}, reports: {} };
+const UI = {
+  tab: "comments", cFilter: "all", cQuery: "", cSel: null,
+  wClass: 0, wQuery: "", wSel: null, vClass: 0, bannedDirty: false,
+};
+let unsubs = [];
+
+bindGate({ backend, gate: $("#gate"), app: $("#app"), requireAdmin: true, onSignedIn: start, onSignedOut: stop });
+$("#logoutBtn").addEventListener("click", () => auth.signOut());
+
+async function start(user) {
+  $("#meEmail").textContent = user.email;
+  $("#demoArea").hidden = !isDemo;
+  // 처음 로그인할 때 settings가 없으면 기본값을 만든다
+  try {
+    const s = await db.get("settings");
+    if (!s) await db.set("settings", { ...DEFAULT_SETTINGS });
+    else {
+      const missing = Object.fromEntries(Object.entries(DEFAULT_SETTINGS).filter(([k]) => s[k] === undefined).map(([k, v]) => ["settings/" + k, v]));
+      if (Object.keys(missing).length) await db.update(missing);
+    }
+  } catch (e) {
+    console.error(e);
+    toast("설정을 불러오지 못했어요. 보안 규칙의 관리자 이메일을 확인해 주세요");
+  }
+  const keys = ["settings", "users", "works", "hidden", "reactions", "votes", "comments", "reports"];
+  unsubs = keys.map((k) => db.listen(k, (v) => { D[k] = k === "settings" ? { ...DEFAULT_SETTINGS, ...(v || {}) } : v || {}; schedule(); },
+    (e) => { console.error(e); $("#summaryText").textContent = "데이터를 불러오지 못했어요. 보안 규칙에 선생님 이메일이 들어 있는지 확인해 주세요."; }));
+  selectTab(location.hash.slice(1) || "comments");
+}
+function stop() { unsubs.forEach((u) => u && u()); unsubs = []; }
+
+let raf = 0;
+function schedule() {
+  cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(renderAll);
+}
+function renderAll() {
+  if (!D.settings) return;
+  renderSummary();
+  if (UI.tab === "comments") renderComments();
+  if (UI.tab === "works") renderWorks();
+  if (UI.tab === "votes") renderVotes();
+  if (UI.tab === "settings") renderSettings();
+}
+
+/* ================= 탭 ================= */
+function selectTab(tab) {
+  if (!["comments", "works", "votes", "settings"].includes(tab)) tab = "comments";
+  UI.tab = tab;
+  $$(".admin-tabs [data-tab]").forEach((b) => {
+    const on = b.dataset.tab === tab;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+  });
+  $$(".panel").forEach((p) => (p.hidden = p.id !== "p-" + tab));
+  history.replaceState(null, "", "#" + tab);
+  renderAll();
+}
+$(".admin-tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tab]");
+  if (b) selectTab(b.dataset.tab);
+});
+
+/* ================= 도우미 ================= */
+function who(uid) {
+  const w = D.works[uid], u = D.users[uid];
+  const label = w ? `${w.cls}반 ${w.num}번 ${w.name}` : (u && u.name) || "이름 모름";
+  return { label, email: (u && u.email) || "" };
+}
+function allComments() {
+  const out = [];
+  for (const [wid, cs] of Object.entries(D.comments || {})) {
+    for (const [cid, c] of Object.entries(cs || {})) {
+      const reps = D.reports[wid] && D.reports[wid][cid] ? Object.keys(D.reports[wid][cid]).length : 0;
+      out.push({ wid, cid, ...c, reps });
+    }
+  }
+  return out.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+const hideN = () => Number(D.settings.reportHideCount) || 3;
+function writeError(e) {
+  console.error(e);
+  toast("저장하지 못했어요. 인터넷 연결과 보안 규칙을 확인해 주세요");
+}
+
+/* ================= 요약 한 문장 + 투표 참여 막대 ================= */
+function renderSummary() {
+  const works = Object.keys(D.works).length;
+  const hiddenN = Object.keys(D.hidden).filter((w) => D.works[w]).length;
+  const comments = allComments();
+  const reported = comments.filter((c) => c.reps > 0).length;
+  let reactions = 0;
+  for (const w of Object.keys(D.works)) reactions += countReactions(D.reactions[w]).total;
+  $("#summaryText").innerHTML =
+    `작품 ${fmt(works)}점${hiddenN ? `(숨김 ${hiddenN}점)` : ""}, 댓글 ${fmt(comments.length)}개, 반응 ${fmt(reactions)}개가 모였어요.` +
+    (reported ? ` <span class="warn">신고된 댓글 ${reported}개</span>를 확인해 주세요.` : "");
+  $("#tabDot").hidden = !reported;
+  const voters = Object.values(D.votes).filter((v) => v && Object.keys(v).length).length;
+  const people = Math.max(Object.keys(D.users).length, voters);
+  $("#voteRateText").textContent = `투표 참여 ${fmt(voters)} / ${fmt(people)}명`;
+  const pct = people ? Math.round((voters / people) * 100) : 0;
+  $("#voteRateBar i").style.width = pct + "%";
+  $("#voteRateBar").setAttribute("aria-valuenow", pct);
+  $("#voteRateBar").setAttribute("aria-valuemin", 0);
+  $("#voteRateBar").setAttribute("aria-valuemax", 100);
+}
+
+/* ================= 댓글 관리 ================= */
+function renderComments() {
+  const all = allComments();
+  const reported = all.filter((c) => c.reps > 0);
+  $("#cAllN").textContent = all.length;
+  $("#cRepN").textContent = reported.length;
+  $$("[data-cfilter]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cfilter === UI.cFilter)));
+  let list = UI.cFilter === "reported" ? reported : all;
+  const q = UI.cQuery.trim().toLowerCase();
+  if (q) list = list.filter((c) => {
+    const w = D.works[c.wid] || {};
+    const a = who(c.uid);
+    return [c.text, w.title, a.label, a.email].some((x) => String(x || "").toLowerCase().includes(q));
+  });
+  if (UI.cSel && !list.some((c) => c.wid + "/" + c.cid === UI.cSel)) UI.cSel = null;
+  const ul = $("#cList");
+  if (!list.length) {
+    ul.innerHTML = `<li class="detail-empty">${q ? `'${esc(q)}'와 맞는 댓글이 없어요` : UI.cFilter === "reported" ? "신고된 댓글이 없어요" : "아직 댓글이 없어요"}</li>`;
+    return;
+  }
+  const countBy = {};
+  all.forEach((c) => (countBy[c.uid] = (countBy[c.uid] || 0) + 1));
+  ul.innerHTML = list.map((c) => {
+    const w = D.works[c.wid];
+    const a = who(c.uid);
+    const key = c.wid + "/" + c.cid;
+    const hid = c.reps >= hideN();
+    return `<li class="c-row ${UI.cSel === key ? "is-selected" : ""}" tabindex="0" data-key="${esc(key)}" aria-selected="${UI.cSel === key}">
+      <div class="c-main"><p class="c-text">${esc(c.text)}</p>
+        <p class="c-work">${w ? `${w.cls}반 ${esc(w.name)}의 「${esc(w.title)}」` : "지운 작품"}</p></div>
+      <div class="c-author"><span>${esc(a.label)}</span><span class="email">${esc(a.email)}</span></div>
+      <span class="c-rep ${hid ? "is-hidden" : ""}">${c.reps ? `신고 ${c.reps}${hid ? " 가림" : ""}` : ""}</span>
+      <time class="c-time">${clockText(c.ts || 0)}</time>
+      <div class="c-actions">
+        ${c.reps ? `<button type="button" class="dt-btn dt-btn--weak dt-btn--xs" data-act="unreport">신고 해제</button>` : ""}
+        <button type="button" class="dt-btn dt-btn--weak dt-btn--xs" data-act="all">이 학생 댓글 모두 삭제 ${countBy[c.uid]}</button>
+        <button type="button" class="dt-btn dt-btn--critical dt-btn--xs" data-act="delete">삭제</button>
+      </div></li>`;
+  }).join("");
+}
+$$("[data-cfilter]").forEach((b) => b.addEventListener("click", () => { UI.cFilter = b.dataset.cfilter; renderComments(); }));
+$("#cSearch").addEventListener("input", (e) => { UI.cQuery = e.target.value; renderComments(); });
+$("#cList").addEventListener("click", (e) => {
+  const row = e.target.closest(".c-row");
+  if (!row) return;
+  const [wid, cid] = row.dataset.key.split("/");
+  const act = e.target.closest("[data-act]");
+  if (!act) {
+    UI.cSel = UI.cSel === row.dataset.key ? null : row.dataset.key;
+    $$(".c-row").forEach((r) => { const on = r.dataset.key === UI.cSel; r.classList.toggle("is-selected", on); r.setAttribute("aria-selected", String(on)); });
+    return;
+  }
+  if (act.dataset.act === "delete") deleteComments([[wid, cid]], "댓글을 지웠어요");
+  if (act.dataset.act === "all") {
+    const uid = D.comments[wid][cid].uid;
+    const mine = allComments().filter((c) => c.uid === uid).map((c) => [c.wid, c.cid]);
+    deleteComments(mine, `${who(uid).label} 학생의 댓글 ${mine.length}개를 지웠어요`);
+  }
+  if (act.dataset.act === "unreport") unreport(wid, cid);
+});
+$("#cList").addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("c-row")) { e.preventDefault(); e.target.click(); }
+});
+async function deleteComments(pairs, msg) {
+  const updates = {}, backup = {};
+  for (const [w, c] of pairs) {
+    updates[`comments/${w}/${c}`] = null;
+    updates[`reports/${w}/${c}`] = null;
+    backup[`comments/${w}/${c}`] = D.comments[w] && D.comments[w][c] ? D.comments[w][c] : null;
+    backup[`reports/${w}/${c}`] = D.reports[w] && D.reports[w][c] ? D.reports[w][c] : null;
+  }
+  try {
+    await db.update(updates);
+    UI.cSel = null;
+    toast(msg, { action: "되돌리기", onAction: () => db.update(backup).then(() => toast("되돌렸어요")).catch(writeError) });
+  } catch (e) { writeError(e); }
+}
+async function unreport(w, c) {
+  const backup = D.reports[w] && D.reports[w][c];
+  try {
+    await db.remove(`reports/${w}/${c}`);
+    toast("신고를 해제했어요", { action: "되돌리기", onAction: () => db.set(`reports/${w}/${c}`, backup).catch(writeError) });
+  } catch (e) { writeError(e); }
+}
+
+/* ================= 작품 관리 ================= */
+$("#wClass").innerHTML = `<option value="0">전체 반</option>` + Array.from({ length: CLASS_COUNT }, (_, i) => `<option value="${i + 1}">${i + 1}반</option>`).join("");
+$("#wClass").addEventListener("change", (e) => { UI.wClass = Number(e.target.value); renderWorks(); });
+$("#wSearch").addEventListener("input", (e) => { UI.wQuery = e.target.value; renderWorks(); });
+
+function workRows() {
+  const tally = tallyVotes(D.votes, D.works);
+  return Object.entries(D.works).map(([id, w]) => {
+    const r = countReactions(D.reactions[id]);
+    return { id, ...w, react: r, comments: Object.keys(D.comments[id] || {}).length, votes: tally[id] || 0, hidden: !!D.hidden[id], email: (D.users[id] && D.users[id].email) || "" };
+  });
+}
+const wRowEls = new Map();
+function renderWorks() {
+  let rows = workRows().sort((a, b) => a.cls - b.cls || a.num - b.num);
+  if (UI.wClass) rows = rows.filter((r) => r.cls === UI.wClass);
+  const q = UI.wQuery.trim().toLowerCase();
+  if (q) rows = rows.filter((r) => [r.title, r.name, r.email, r.desc].some((x) => String(x || "").toLowerCase().includes(q)));
+  const ul = $("#wList");
+  if (!rows.length) {
+    wRowEls.clear();
+    ul.innerHTML = `<li class="detail-empty">${q ? `'${esc(q)}'와 맞는 작품이 없어요` : "아직 올라온 작품이 없어요"}</li>`;
+  } else {
+    ul.querySelectorAll(".detail-empty").forEach((e) => e.remove());
+    const keep = new Set();
+    rows.forEach((r, i) => {
+      let ent = wRowEls.get(r.id);
+      if (!ent) {
+        const li = document.createElement("li");
+        li.className = "w-row";
+        li.tabIndex = 0;
+        li.dataset.id = r.id;
+        li.innerHTML = `<div class="mini-frame"><div class="thumb"><img alt="" decoding="async"><span class="ph"></span></div></div><div class="w-body"></div><div class="w-stats"></div>`;
+        ent = { li, ver: "" };
+        wRowEls.set(r.id, ent);
+      }
+      $(".w-body", ent.li).innerHTML = `<p class="w-title">${esc(r.title)}${isClassOnly(r) ? `<span class="tag tag--scope">${ICON.lock}우리반만</span>` : ""}${r.hidden ? `<span class="tag tag--hidden">숨김</span>` : ""}</p>
+        <p class="w-sub">${r.cls}반 ${r.num}번 ${esc(r.name)} <span class="muted">${esc(r.email)}</span></p>`;
+      $(".w-stats", ent.li).innerHTML = `<span>반응 <b>${r.react.total}</b></span><span>댓글 <b>${r.comments}</b></span><span>득표 <b>${r.votes}</b></span>`;
+      ent.li.classList.toggle("is-selected", UI.wSel === r.id);
+      ent.li.setAttribute("aria-selected", String(UI.wSel === r.id));
+      const ver = String(r.updatedAt || 0);
+      if (ent.ver !== ver) {
+        const t = $(".thumb", ent.li);
+        t.className = "thumb"; t.dataset.uid = r.id; t.dataset.ver = ver;
+        thumbs.observe(t);
+        ent.ver = ver;
+      }
+      keep.add(r.id);
+      if (ul.children[i] !== ent.li) ul.insertBefore(ent.li, ul.children[i] || null);
+    });
+    for (const [id, ent] of wRowEls) if (!keep.has(id)) { ent.li.remove(); wRowEls.delete(id); }
+  }
+  renderWorkDetail();
+}
+$("#wList").addEventListener("click", (e) => {
+  const li = e.target.closest(".w-row");
+  if (!li) return;
+  UI.wSel = li.dataset.id;
+  renderWorks();
+  if (window.innerWidth < 1024) $("#wDetail").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+$("#wList").addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("w-row")) { e.preventDefault(); e.target.click(); }
+});
+
+let detailVer = "";
+function renderWorkDetail() {
+  const box = $("#wDetail");
+  const id = UI.wSel;
+  const w = id && D.works[id];
+  if (!w) {
+    detailVer = "";
+    box.innerHTML = `<div class="detail-empty">왼쪽에서 작품을 고르면 여기에서 자세히 보고 숨기거나 지울 수 있어요</div>`;
+    return;
+  }
+  const r = countReactions(D.reactions[id]);
+  const votes = tallyVotes(D.votes, D.works)[id] || 0;
+  const comments = Object.keys(D.comments[id] || {}).length;
+  const u = D.users[id] || {};
+  const hidden = !!D.hidden[id];
+  const ver = id + ":" + (w.updatedAt || 0);
+  const keepThumb = detailVer === ver ? $(".detail-card .frame", box) : null;
+  box.innerHTML = `<article class="detail-card">
+    <div class="detail-head">
+      <div class="detail-name"><div class="label-top">${clsBadge(w.cls)}<span class="work-no">${workNo(w)}</span>${hidden ? `<span class="tag tag--hidden">학생 화면에서 숨김</span>` : ""}</div>
+        <h2>${esc(w.title)}</h2></div>
+      <div class="detail-buttons">
+        <button type="button" class="dt-btn dt-btn--weak dt-btn--s" id="wHide">${hidden ? ICON.eye + "다시 보이기" : ICON.eyeOff + "숨기기"}</button>
+        <button type="button" class="dt-btn dt-btn--critical dt-btn--s" id="wDelete">${ICON.trash}완전 삭제</button>
+      </div>
+    </div>
+    <div class="frame-slot"></div>
+    <dl class="info">
+      <dt>만든 사람</dt><dd>${w.cls}반 ${w.num}번 ${esc(w.name)}</dd>
+      <dt>공개 범위</dt><dd>${isClassOnly(w) ? `우리반만 (${w.cls}반 학생과 선생님)` : "전학년"}</dd>
+      <dt>계정</dt><dd>${esc(u.email || "알 수 없음")}</dd>
+      <dt>링크</dt><dd><a href="${esc(/^https:\/\//.test(w.url) ? w.url : "#")}" target="_blank" rel="noopener noreferrer">${esc(w.url)}</a></dd>
+      <dt>소개</dt><dd>${esc(w.desc || "없음")}</dd>
+      <dt>올린 시각</dt><dd class="num">${clockText(w.updatedAt || 0)}</dd>
+      <dt>반응</dt><dd><div class="sticker-stats">${REACTIONS.map((x) => `<span>${ICON[x.key]}${x.label} ${r[x.key]}</span>`).join("")}</div></dd>
+      <dt>득표, 댓글</dt><dd>득표 ${votes}표, 댓글 ${comments}개</dd>
+    </dl></article>`;
+  const slot = $(".frame-slot", box);
+  if (keepThumb) slot.replaceWith(keepThumb);
+  else {
+    slot.outerHTML = `<div class="frame"><div class="thumb" data-uid="${esc(id)}" data-ver="${esc(w.updatedAt || 0)}"><img alt="${esc(w.title)} 화면"><span class="ph">${ICON.image}썸네일이 없어요</span></div></div>`;
+    thumbs.paintNow($(".detail-card .thumb", box));
+  }
+  detailVer = ver;
+  $("#wHide").addEventListener("click", async () => {
+    try {
+      await db.set("hidden/" + id, hidden ? null : true);
+      toast(hidden ? "학생 화면에 다시 보여요" : "학생 화면에서 숨겼어요");
+    } catch (e) { writeError(e); }
+  });
+  $("#wDelete").addEventListener("click", () => fullDelete(id));
+}
+
+async function fullDelete(id) {
+  const w = D.works[id];
+  if (!w) return;
+  const voters = Object.entries(D.votes).filter(([, v]) => voteIds(v).includes(id)).map(([u]) => u);
+  const comments = Object.keys(D.comments[id] || {}).length;
+  const r = countReactions(D.reactions[id]).total;
+  const ok = await confirmDialog({
+    title: `「${w.title}」을 완전히 지울까요?`,
+    body: `작품, 썸네일과 함께 댓글 ${comments}개, 반응 ${r}개, 신고, 투표 ${voters.length}표가 모두 지워져요. 지운 뒤에는 되돌릴 수 없어요.`,
+    confirmLabel: "완전히 지우기",
+    danger: true,
+  });
+  if (!ok) return;
+  const updates = {
+    ["works/" + id]: null, ["thumbs/" + id]: null, ["hidden/" + id]: null,
+    ["reactions/" + id]: null, ["comments/" + id]: null, ["reports/" + id]: null,
+  };
+  for (const u of voters) for (const [slot, wid] of Object.entries(D.votes[u] || {})) if (wid === id) updates[`votes/${u}/${slot}`] = null;
+  try {
+    await db.update(updates);
+    UI.wSel = null;
+    toast(`「${w.title}」을 지웠어요`);
+  } catch (e) { writeError(e); }
+}
+
+/* ================= 투표 결과 ================= */
+$("#vChips").innerHTML = [0, ...Array.from({ length: CLASS_COUNT }, (_, i) => i + 1)]
+  .map((c) => `<button type="button" class="dt-chip dt-chip--s" data-vcls="${c}" aria-pressed="${c === 0}">${c ? c + "반" : "전체"}</button>`).join("");
+$("#vChips").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-vcls]");
+  if (!b) return;
+  UI.vClass = Number(b.dataset.vcls);
+  $$("[data-vcls]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  renderVotes();
+});
+function rankedRows(cls) {
+  let rows = workRows();
+  if (cls) rows = rows.filter((r) => r.cls === cls);
+  rows.sort((a, b) => b.votes - a.votes || b.react.total - a.react.total || a.cls - b.cls || a.num - b.num);
+  return assignRanks(rows, "votes");
+}
+function renderVotes() {
+  const rows = rankedRows(UI.vClass);
+  const voters = Object.values(D.votes).filter((v) => v && Object.keys(v).length).length;
+  const used = Object.values(tallyVotes(D.votes, D.works)).reduce((a, b) => a + b, 0);
+  $("#vNote").textContent = `투표한 학생 ${voters}명, 쓴 표 ${used}표예요. 표가 같으면 공동 순위로 보여요.` + (UI.vClass ? ` ${UI.vClass}반 작품끼리 비교한 순위예요.` : "");
+  if (!rows.length) {
+    $("#vTable").innerHTML = `<tbody><tr><td class="muted" style="height:6rem;text-align:center">${UI.vClass ? UI.vClass + "반 작품이 아직 없어요" : "아직 올라온 작품이 없어요"}</td></tr></tbody>`;
+    return;
+  }
+  $("#vTable").innerHTML = `<thead><tr><th>순위</th><th>작품</th><th>만든 사람</th><th class="r">득표</th>
+    ${REACTIONS.map((x) => `<th class="r">${x.label}</th>`).join("")}<th class="r">반응 합계</th><th class="r">댓글</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr>
+      <td class="rank">${r.rank}위${r.tied ? "<small>공동</small>" : ""}</td>
+      <td class="t" title="${esc(r.title)}">${esc(r.title)}${isClassOnly(r) ? ` <span class="tag tag--scope">우리반만</span>` : ""}${r.hidden ? ` <span class="tag tag--hidden">숨김</span>` : ""}</td>
+      <td>${r.cls}반 ${r.num}번 ${esc(r.name)}</td>
+      <td class="r votes">${r.votes}</td>
+      ${REACTIONS.map((x) => `<td class="r muted">${r.react[x.key]}</td>`).join("")}
+      <td class="r">${r.react.total}</td><td class="r muted">${r.comments}</td></tr>`).join("")}</tbody>`;
+}
+$("#csvBtn").addEventListener("click", () => {
+  const overall = rankedRows(0);
+  const classRank = {};
+  for (let c = 1; c <= CLASS_COUNT; c++) rankedRows(c).forEach((r) => (classRank[r.id] = r.rank));
+  const head = ["전체 순위", "반 순위", "반", "번호", "이름", "작품 제목", "득표", ...REACTIONS.map((x) => x.label), "반응 합계", "댓글 수", "공개 범위", "숨김", "링크", "계정"];
+  const body = overall.map((r) => [r.rank, classRank[r.id], r.cls, r.num, r.name, r.title, r.votes, ...REACTIONS.map((x) => r.react[x.key]), r.react.total, r.comments, SCOPE_LABEL[isClassOnly(r) ? "class" : "all"], r.hidden ? "숨김" : "", r.url, r.email]);
+  const d = new Date();
+  downloadCSV(`웹앱전시관_투표결과_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.csv`, [head, ...body]);
+  toast("CSV 파일을 내려받았어요");
+});
+
+/* ================= 운영 설정 ================= */
+const SWITCHES = [
+  ["submitOpen", "작품 올리기", "학생이 작품을 올리고 고칠 수 있어요"],
+  ["commentsOpen", "댓글 쓰기", "학생이 응원 댓글을 남길 수 있어요"],
+  ["votingOpen", "투표", "학생이 1명당 5표로 투표할 수 있어요"],
+];
+$("#switches").innerHTML = SWITCHES.map(([k, t, s]) => `<label class="switch-row">
+  <div><p class="row-title">${t}</p><p class="row-sub" id="sw-${k}-sub">${s}</p></div>
+  <input type="checkbox" role="switch" class="dt-switch-l" data-key="${k}" aria-describedby="sw-${k}-sub"></label>`).join("");
+$("#switches").addEventListener("change", async (e) => {
+  const k = e.target.dataset.key;
+  if (!k) return;
+  const on = e.target.checked;
+  const name = SWITCHES.find((x) => x[0] === k)[1];
+  try {
+    await db.set("settings/" + k, on);
+    toast(`${name}${k === "votingOpen" ? "를" : "를"} ${on ? "켰어요" : "껐어요"}`);
+  } catch (err) { e.target.checked = !on; writeError(err); }
+});
+$$('#hideSeg input').forEach((r) => r.addEventListener("change", async () => {
+  try { await db.set("settings/reportHideCount", Number(r.value)); toast(`신고 ${r.value}개부터 가려요`); }
+  catch (e) { writeError(e); }
+}));
+function renderSettings() {
+  const s = D.settings;
+  $$("#switches [data-key]").forEach((i) => (i.checked = !!s[i.dataset.key]));
+  $$('#hideSeg input').forEach((r) => (r.checked = Number(r.value) === Number(s.reportHideCount)));
+  $("#hideText").textContent = `신고가 ${s.reportHideCount}개 모이면 학생 화면에서 그 댓글을 가려요`;
+  if (!UI.bannedDirty) $("#banned").value = String(s.bannedWords || "").split(/\s*,\s*/).filter(Boolean).join(", ");
+  updateBannedState();
+}
+function updateBannedState() {
+  const n = parseBannedWords($("#banned").value).length;
+  $("#bannedCount").textContent = `${n}개`;
+  $("#bannedSave").disabled = !UI.bannedDirty;
+  $("#bannedState").textContent = UI.bannedDirty ? "저장하지 않은 내용이 있어요" : "";
+}
+$("#banned").addEventListener("input", () => { UI.bannedDirty = true; updateBannedState(); });
+$("#bannedReset").addEventListener("click", () => {
+  $("#banned").value = DEFAULT_BANNED_WORDS.join(", ");
+  UI.bannedDirty = true;
+  updateBannedState();
+  toast("기본 목록을 넣었어요. 저장해야 적용돼요");
+});
+$("#bannedSave").addEventListener("click", async () => {
+  const words = String($("#banned").value).split(/[,\n]/).map((w) => w.trim()).filter(Boolean);
+  const unique = [...new Set(words)].join(", ");
+  if (unique.length > 10000) return toast("금지어가 너무 많아요. 10,000자 안으로 줄여 주세요");
+  try {
+    await db.set("settings/bannedWords", unique);
+    UI.bannedDirty = false;
+    renderSettings();
+    toast(`금지어 ${parseBannedWords(unique).length}개를 저장했어요`);
+  } catch (e) { writeError(e); }
+});
+$("#demoReset").addEventListener("click", async () => {
+  const ok = await confirmDialog({
+    title: "예시 데이터를 처음으로 되돌릴까요?",
+    body: "지금까지 올린 작품, 반응, 투표, 댓글이 사라지고 예시 13점으로 돌아가요.",
+    confirmLabel: "초기화하기",
+    danger: true,
+  });
+  if (!ok) return;
+  backend.resetDemo();
+  UI.cSel = UI.wSel = null;
+  toast("예시 데이터를 처음으로 되돌렸어요");
+});
