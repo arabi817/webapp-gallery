@@ -29,7 +29,7 @@ export const adminEmails = [];
 
 // 4) 전시관 기본값
 export const SCHOOL_NAME = "유락여자중학교";
-export const GALLERY_TITLE = "2학년 웹앱 전시관";
+export const GALLERY_TITLE = "유락여중 웹앱 전시관";
 export const CLASS_COUNT = 10;
 export const COMMENT_MAX = 50;
 export const COMMENT_COOLDOWN_SEC = 10;

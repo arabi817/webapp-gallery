@@ -4,7 +4,7 @@ import { createBackend } from "./backend.js";
 import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, confirmDialog, parseBannedWords, workNo, clsBadge,
   clockText, countReactions, assignRanks, tallyVotes, createThumbLoader, bindGate, downloadCSV,
-  voteIds, isClassOnly, SCOPE_LABEL, normCode, CODE_RE, classCode,
+  voteIds, isClassOnly, SCOPE_LABEL, normCode, CODE_RE, classCode, cleanUrl,
 } from "./common.js";
 
 mountDemoBanner("예시 모드예요. 이 기기에만 저장되고, 선생님 계정으로 들어가요.");
@@ -320,7 +320,7 @@ function renderWorkDetail() {
       <dt>만든 사람</dt><dd>${w.cls}반 ${w.num}번 ${esc(w.name)}</dd>
       <dt>공개 범위</dt><dd>${isClassOnly(w) ? `우리반만 (${w.cls}반 학생과 선생님)` : "전학년"}</dd>
       <dt>입장 정보</dt><dd>${esc(acctFull(id) || "알 수 없음")}</dd>
-      <dt>링크</dt><dd><a href="${esc(/^https:\/\//.test(w.url) ? w.url : "#")}" target="_blank" rel="noopener noreferrer">${esc(w.url)}</a></dd>
+      <dt>링크</dt><dd><a href="${esc(/^https:\/\//.test(cleanUrl(w.url)) ? cleanUrl(w.url) : "#")}" target="_blank" rel="noopener noreferrer">${esc(w.url)}</a></dd>
       <dt>소개</dt><dd>${esc(w.desc || "없음")}</dd>
       <dt>올린 시각</dt><dd class="num">${clockText(w.updatedAt || 0)}</dd>
       <dt>반응</dt><dd><div class="sticker-stats">${REACTIONS.map((x) => `<span>${ICON[x.key]}${x.label} ${r[x.key]}</span>`).join("")}</div></dd>

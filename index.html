@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#131218" media="(prefers-color-scheme: dark)">
   <meta name="description" content="유락여자중학교 2학년 학생들이 제미나이 캔버스로 만든 웹앱 전시관">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%236847d6%22/%3E%3Crect x=%227%22 y=%229%22 width=%2218%22 height=%2214%22 rx=%222%22 fill=%22none%22 stroke=%22white%22 stroke-width=%222.4%22/%3E%3C/svg%3E">
-  <title>2학년 웹앱 전시관</title>
+  <title>유락여중 웹앱 전시관</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -51,6 +51,7 @@
       <div class="topbar-inner">
         <a class="brand" href="./">웹앱 전시관 <small>유락여중 2학년</small></a>
         <div class="topbar-right">
+          <button type="button" class="dt-btn dt-btn--ghost dt-btn--s qr-btn" id="qrBtn" aria-haspopup="dialog" aria-label="전시관 QR 크게 보기">QR</button>
           <span class="me-chip" id="meChip" hidden></span>
           <span class="vote-left num" id="voteLeft" aria-live="polite"></span>
           <button type="button" class="dt-btn dt-btn--ghost dt-btn--s" id="logoutBtn" hidden>로그아웃</button>
@@ -62,7 +63,7 @@
       <section class="hero" aria-labelledby="heroTitle">
         <div>
           <p class="hero-kicker">유락여자중학교 2학년 기획 전시</p>
-          <h1 class="hero-title" id="heroTitle">2학년 웹앱 전시관</h1>
+          <h1 class="hero-title" id="heroTitle">유락여중 웹앱 전시관</h1>
           <p class="hero-lead">제미나이 캔버스로 만든 웹앱을 전시하고 있어요. 마음에 드는 작품에 스티커를 붙이고, 좋은 작품에는 몇 개든 투표해 주세요.</p>
           <div class="hero-actions">
             <button type="button" class="dt-btn dt-btn--primary dt-btn--l" id="uploadBtn">내 작품 올리기</button>
@@ -105,5 +106,16 @@
 
   <dialog class="sheet detail" id="detail" aria-labelledby="dTitle"></dialog>
   <dialog class="sheet" id="upload" aria-labelledby="uTitle"></dialog>
+  <dialog class="sheet qr-sheet" id="qrSheet" aria-labelledby="qrTitle">
+    <div class="sheet-head">
+      <h2 id="qrTitle">전시관 QR</h2>
+      <button type="button" class="icon-btn" data-close aria-label="닫기"></button>
+    </div>
+    <div class="sheet-body qr-body">
+      <div class="qr-big" id="qrBig" role="img" aria-label="전시관 주소 QR 코드"></div>
+      <p class="qr-big-url" id="qrBigUrl"></p>
+      <p class="qr-big-note">카메라로 찍으면 전시관이 열려요. 입장 코드는 반마다 달라요</p>
+    </div>
+  </dialog>
 </body>
 </html>

@@ -131,6 +131,14 @@ a.brand::after { content: ""; position: absolute; inset: -9px -4px; }
 .gate-form { --field-h: 48px; display: grid; gap: var(--sp-4); text-align: left; }
 .gate-form button[type="submit"] { margin-top: var(--sp-1); }
 .gate-form .field-row--num { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+/* 전시관 QR: 교실 화면에 띄워 친구들이 찍고 들어오게 한다 */
+.qr-btn .ic { width: 1.125rem; height: 1.125rem; }
+dialog.sheet.qr-sheet { max-width: 40rem; }
+.qr-body { display: grid; justify-items: center; gap: var(--sp-3); text-align: center; }
+.qr-big { width: min(100%, 32rem, 62dvh); aspect-ratio: 1; padding: var(--sp-4); border-radius: var(--r-card); background: #ffffff; border: 1px solid var(--line); }
+.qr-big img, .qr-big canvas { width: 100% !important; height: 100% !important; display: block; image-rendering: pixelated; }
+.qr-big-url { margin: var(--sp-2) 0 0; font-size: var(--fs-title-s); font-weight: var(--fw-semibold); color: var(--text-strong); overflow-wrap: anywhere; }
+.qr-big-note { margin: 0; font-size: var(--fs-small); color: var(--text-muted); }
 .me-chip { font-size: var(--fs-small); color: var(--text-muted); white-space: nowrap; }
 @media (max-width: 479px) { .me-chip { display: none; } }
 .gate-error { margin: 0; min-height: 1.5em; font-size: var(--fs-small); color: var(--critical); }

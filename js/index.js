@@ -7,7 +7,7 @@ import { createBackend } from "./backend.js";
 import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, wireDialog, parseBannedWords, findBanned,
   workNo, clsBadge, timeAgo, countReactions, compressScreenshot, createThumbLoader,
-  voteIds, toVoteMap, isClassOnly, normCode, CODE_RE, classCode,
+  voteIds, toVoteMap, isClassOnly, normCode, CODE_RE, classCode, cleanUrl,
 } from "./common.js";
 
 mountDemoBanner(`예시 모드예요. Firebase 설정을 넣기 전이라 이 기기에만 저장돼요. 예시 입장 코드: ${classCode(1)}(1반) ~ ${classCode(CLASS_COUNT)}(${CLASS_COUNT}반)`);
@@ -158,6 +158,35 @@ function stop() {
   $("#grid").innerHTML = "";
 }
 $("#logoutBtn").addEventListener("click", () => auth.signOut());
+
+/* 전시관 QR (교실 화면에 띄우는 용도) */
+const qrSheet = $("#qrSheet");
+wireDialog(qrSheet);
+$("[data-close]", qrSheet).innerHTML = ICON.close;
+$("#qrBtn").innerHTML = `${ICON.qr}QR`;
+let qrLib = null;
+const loadQrLib = () => qrLib || (qrLib = new Promise((ok, fail) => {
+  if (window.QRCode) return ok();
+  const s = document.createElement("script");
+  s.src = "https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js";
+  s.onload = () => ok();
+  s.onerror = () => { qrLib = null; fail(new Error("QR_LIB")); };
+  document.head.append(s);
+}));
+$("#qrBtn").addEventListener("click", async () => {
+  const url = new URL(".", location.href).href;
+  $("#qrBigUrl").textContent = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  qrSheet.showModal();
+  if ($("#qrBig").dataset.url === url) return;
+  try {
+    await loadQrLib();
+    $("#qrBig").innerHTML = "";
+    new window.QRCode($("#qrBig"), { text: url, width: 512, height: 512, colorDark: "#15131c", colorLight: "#ffffff", correctLevel: window.QRCode.CorrectLevel.M });
+    $("#qrBig").dataset.url = url;
+  } catch {
+    toast("QR을 만들지 못했어요. 인터넷 연결을 확인해 주세요");
+  }
+});
 
 let rafId = 0;
 function scheduleRender() {
@@ -395,7 +424,8 @@ function openDetail(id) {
   if (!w || !canSee({ id, ...w })) return;
   S.openId = id;
   S.reports = {};
-  const safeUrl = /^https:\/\//i.test(w.url || "") ? w.url : "";
+  const url = cleanUrl(w.url);
+  const safeUrl = /^https:\/\//i.test(url) ? url : "";
   detail.innerHTML = `
     <div class="sheet-head">
       ${clsBadge(w.cls)}<span class="work-no">${workNo(w)}</span>
@@ -438,7 +468,7 @@ function openDetail(id) {
       </div>
     </div>`;
   thumbs.paintNow($(".thumb", detail));
-  $("#dVote").addEventListener("click", () => toggleVote(id));
+  $("#dVote").addEventListener("click", () => (id === uid() ? editFromDetail() : toggleVote(id)));
   $("#dStickers").addEventListener("click", (e) => {
     const b = e.target.closest(".sticker");
     if (b) toggleReaction(id, b.dataset.key);
@@ -475,12 +505,12 @@ function renderDetailLive() {
   const votes = validVotes();
   const voted = votes.includes(id);
   const vb = $("#dVote");
-  vb.className = `dt-btn dt-btn--l ${voted ? "dt-btn--brand-weak" : "dt-btn--outline"}`;
-  vb.setAttribute("aria-pressed", String(voted));
-  vb.disabled = mine || !s.votingOpen;
-  vb.innerHTML = mine ? `${ICON.star}내 작품` : voted ? `${ICON.starFill}투표했어요` : `${ICON.star}투표하기`;
+  vb.className = `dt-btn dt-btn--l ${voted && !mine ? "dt-btn--brand-weak" : "dt-btn--outline"}`;
+  if (mine) vb.removeAttribute("aria-pressed"); else vb.setAttribute("aria-pressed", String(voted));
+  vb.disabled = mine ? !s.submitOpen : !s.votingOpen;
+  vb.innerHTML = mine ? `${ICON.edit}내 작품 고치기` : voted ? `${ICON.starFill}투표했어요` : `${ICON.star}투표하기`;
   $("#dVoteHint").textContent = mine
-    ? "내 작품에는 투표할 수 없어요. 친구 작품에 투표해 주세요."
+    ? (s.submitOpen ? "제목, 소개, 링크, 스크린샷을 고칠 수 있어요. 내 작품에는 투표할 수 없어요." : "지금은 작품을 고칠 수 없어요. 내 작품에는 투표할 수 없어요.")
     : !s.votingOpen ? "지금은 투표 시간이 아니에요."
     : voted ? "한 번 더 누르면 투표를 취소해요."
     : "마음에 드는 작품이라면 몇 개든 투표할 수 있어요.";
@@ -529,6 +559,12 @@ function renderComments() {
       <div class="comment-head"><span class="who">${mine ? "내 댓글" : "익명의 관람객"}</span><time datetime="${new Date(c.ts || 0).toISOString()}">${timeAgo(c.ts)}</time><span class="act">${act}</span></div>
       <p class="comment-text">${hidden ? "신고가 많아 가려진 댓글이에요" : esc(c.text)}</p></li>`;
   }).join("");
+}
+
+/* 자세히 보기에서 내 작품 고치기 */
+function editFromDetail() {
+  if (detail.open) detail.close();
+  openUpload();
 }
 
 /* 투표 */
@@ -733,7 +769,8 @@ function openUpload() {
     if (f && f.dataset.f !== "url") setMsg(f.dataset.f, "");
   });
   $("#fUrl").addEventListener("blur", () => {
-    const val = $("#fUrl").value.trim();
+    const val = cleanUrl($("#fUrl").value);
+    if (val !== $("#fUrl").value) $("#fUrl").value = val;
     if (!val) return setMsg("url", "");
     const r = checkUrl(val);
     setMsg("url", r.error || r.warn || "", r.error ? "error" : "warn");
@@ -775,7 +812,7 @@ async function saveWork() {
   const val = (id) => $(id).value.trim();
   const data = {
     cls: Number(val("#fCls")), num: Number(val("#fNum")), name: val("#fName"),
-    title: val("#fTitle"), desc: val("#fDesc"), url: val("#fUrl"),
+    title: val("#fTitle"), desc: val("#fDesc"), url: cleanUrl(val("#fUrl")),
     scope: ($('input[name="fScope"]:checked', upload) || {}).value === "class" ? "class" : "all",
   };
   const errs = {};
