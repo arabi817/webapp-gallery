@@ -145,3 +145,5 @@
 @media (max-width: 743px) { #banned { font-size: max(1rem, 16px); } }
 .btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .btn-row .spacer { flex: 1; }
+.entry-code { width: 14rem; max-width: 100%; font-size: var(--fs-body); letter-spacing: 0.04em; }
+#entryCodeSub.is-warn { color: var(--critical); font-weight: var(--fw-semibold); }

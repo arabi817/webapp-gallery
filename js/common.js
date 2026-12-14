@@ -1,6 +1,5 @@
 // 세 페이지가 함께 쓰는 도구: 아이콘, 토스트, 확인창, 금지어, 썸네일 압축과 캐시, 순위 계산
-import { isDemo, REACTIONS, SCHOOL_DOMAIN } from "./config.js";
-import { isAllowedEmail } from "./backend.js";
+import { isDemo, REACTIONS } from "./config.js";
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -167,9 +166,11 @@ export function assignRanks(rows, key) {
   rows.forEach((r) => (r.tied = n[r.rank] > 1));
   return rows;
 }
-/* 투표는 votes/{uid} = { s1: 작품id, s2: 작품id, ... s5 } 처럼 5칸에 담는다 (규칙이 5표를 넘지 못하게 막을 수 있도록) */
-export const voteIds = (v) => [...new Set(Object.values(v || {}).filter((x) => typeof x === "string"))];
-export const toVoteSlots = (ids) => Object.fromEntries(ids.map((id, i) => ["s" + (i + 1), id]));
+/* 투표는 votes/{uid} = { 작품id: true, ... } 로 담는다. 작품마다 한 표씩, 개수 제한은 없다.
+   예전 방식(s1~s5 칸에 작품id를 담은 데이터)도 그대로 읽는다. */
+export const voteIds = (v) => [...new Set(Object.entries(v || {})
+  .map(([k, x]) => (x === true ? k : typeof x === "string" ? x : null)).filter(Boolean))];
+export const toVoteMap = (ids) => Object.fromEntries(ids.map((id) => [id, true]));
 export function tallyVotes(votes, works) {
   const t = {};
   for (const v of Object.values(votes || {})) for (const w of voteIds(v)) if (works[w]) t[w] = (t[w] || 0) + 1;
@@ -282,7 +283,10 @@ export function createThumbLoader(db) {
   };
 }
 
-/* ---------------- 로그인 문 ---------------- */
+/* 입장 코드는 띄어쓰기를 빼고 영문은 대문자로 맞춘다 (관리 화면과 학생 화면이 같은 규칙을 써야 해요) */
+export const normCode = (s) => String(s || "").replace(/\s+/g, "").toUpperCase();
+
+/* ---------------- 로그인 문 (선생님용: 관리 화면, TV 화면) ---------------- */
 export function authErrorText(e) {
   const code = e && (e.code || e.message) || "";
   if (code.includes("unauthorized-domain")) return "이 주소에서는 아직 로그인할 수 없어요. 선생님께 알려 주세요.";
@@ -299,7 +303,7 @@ export function bindGate({ backend, gate, app, requireAdmin = false, onSignedIn,
     err.textContent = "";
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
-    try { await backend.auth.signIn({ schoolHint: !requireAdmin }); }
+    try { await backend.auth.signIn(); }
     catch (e) { console.error(e); err.textContent = authErrorText(e); }
     finally { btn.disabled = false; btn.removeAttribute("aria-busy"); }
   });
@@ -313,9 +317,16 @@ export function bindGate({ backend, gate, app, requireAdmin = false, onSignedIn,
       if (current) { current = null; onSignedOut && onSignedOut(); }
       return;
     }
-    // 학생 페이지는 관리자인지 몰라도 되니, 꼭 필요할 때만 서버에 물어본다
+    // 학생으로 입장한 기기: 로그아웃하면 학생 입장 기록이 영영 사라지니 건드리지 않는다
+    if (user.anonymous) {
+      gate.hidden = false;
+      app.hidden = true;
+      err.textContent = "이 기기는 학생으로 입장해 있어요. 선생님 계정으로 로그인하면 이 기기의 학생 입장 기록이 사라져요.";
+      if (current) { current = null; onSignedOut && onSignedOut(); }
+      return;
+    }
     let admin = false;
-    if (requireAdmin || !isAllowedEmail(user.email)) try { admin = await backend.auth.isAdmin(user); }
+    try { admin = await backend.auth.isAdmin(user); }
     catch (e) {
       console.error(e);
       err.textContent = "선생님 계정인지 확인하지 못했어요. 인터넷 연결을 확인하고 다시 로그인해 주세요.";
@@ -324,11 +335,6 @@ export function bindGate({ backend, gate, app, requireAdmin = false, onSignedIn,
     }
     if (requireAdmin && !admin) {
       err.textContent = `${user.email} 계정은 선생님 계정이 아니에요. 관리자로 등록한 계정으로 로그인해 주세요.`;
-      await backend.auth.signOut();
-      return;
-    }
-    if (!requireAdmin && !admin && !isAllowedEmail(user.email)) {
-      err.textContent = `학교 구글 계정(@${SCHOOL_DOMAIN})으로 로그인해 주세요. 지금 계정은 ${user.email}이에요.`;
       await backend.auth.signOut();
       return;
     }

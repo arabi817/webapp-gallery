@@ -4,7 +4,7 @@ import { createBackend } from "./backend.js";
 import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, confirmDialog, parseBannedWords, workNo, clsBadge,
   clockText, countReactions, assignRanks, tallyVotes, createThumbLoader, bindGate, downloadCSV,
-  voteIds, isClassOnly, SCOPE_LABEL,
+  voteIds, isClassOnly, SCOPE_LABEL, normCode,
 } from "./common.js";
 
 mountDemoBanner("예시 모드예요. 이 기기에만 저장되고, 선생님 계정으로 들어가요.");
@@ -17,10 +17,10 @@ const backend = await createBackend({ demoRole: "teacher" });
 const { db, auth } = backend;
 const thumbs = createThumbLoader(db);
 
-const D = { settings: null, users: {}, works: {}, hidden: {}, reactions: {}, votes: {}, comments: {}, reports: {} };
+const D = { settings: null, secret: {}, members: {}, users: {}, works: {}, hidden: {}, reactions: {}, votes: {}, comments: {}, reports: {} };
 const UI = {
   tab: "comments", cFilter: "all", cQuery: "", cSel: null,
-  wClass: 0, wQuery: "", wSel: null, vClass: 0, bannedDirty: false,
+  wClass: 0, wQuery: "", wSel: null, vClass: 0, bannedDirty: false, codeDirty: false,
 };
 let unsubs = [];
 
@@ -42,7 +42,7 @@ async function start(user) {
     console.error(e);
     toast("설정을 불러오지 못했어요. 보안 규칙의 관리자 이메일을 확인해 주세요");
   }
-  const keys = ["settings", "users", "works", "hidden", "reactions", "votes", "comments", "reports"];
+  const keys = ["settings", "secret", "members", "users", "works", "hidden", "reactions", "votes", "comments", "reports"];
   unsubs = keys.map((k) => db.listen(k, (v) => { D[k] = k === "settings" ? { ...DEFAULT_SETTINGS, ...(v || {}) } : v || {}; schedule(); },
     (e) => { console.error(e); $("#summaryText").textContent = "데이터를 불러오지 못했어요. 보안 규칙에 선생님 이메일이 들어 있는지 확인해 주세요."; }));
   selectTab(location.hash.slice(1) || "comments");
@@ -82,10 +82,23 @@ $(".admin-tabs").addEventListener("click", (e) => {
 });
 
 /* ================= 도우미 ================= */
+// 학생은 입장할 때 적은 반, 번호, 이름(members)으로 알아본다. users 는 예전 구글 로그인 기록
+const memberText = (m) => `${m.cls}반 ${m.num}번 ${m.name}`;
 function who(uid) {
-  const w = D.works[uid], u = D.users[uid];
-  const label = w ? `${w.cls}반 ${w.num}번 ${w.name}` : (u && u.name) || "이름 모름";
-  return { label, email: (u && u.email) || "" };
+  const w = D.works[uid], m = D.members[uid], u = D.users[uid];
+  const label = w ? `${w.cls}반 ${w.num}번 ${w.name}` : m ? memberText(m) : (u && u.name) || "이름 모름";
+  return { label, email: acctNote(uid) };
+}
+// 작품에 적은 이름과 입장할 때 적은 이름이 다를 때만 덧붙여 보여 준다
+function acctNote(uid) {
+  const w = D.works[uid], m = D.members[uid], u = D.users[uid];
+  if (m) return w && memberText(m) !== `${w.cls}반 ${w.num}번 ${w.name}` ? `입장: ${memberText(m)}` : "";
+  return (u && u.email) || "";
+}
+function acctFull(uid) {
+  const m = D.members[uid], u = D.users[uid];
+  if (m) return `${memberText(m)} (${clockText(m.joinedAt || 0)} 입장)`;
+  return (u && u.email) || "";
 }
 function allComments() {
   const out = [];
@@ -113,10 +126,11 @@ function renderSummary() {
   for (const w of Object.keys(D.works)) reactions += countReactions(D.reactions[w]).total;
   $("#summaryText").innerHTML =
     `작품 ${fmt(works)}점${hiddenN ? `(숨김 ${hiddenN}점)` : ""}, 댓글 ${fmt(comments.length)}개, 반응 ${fmt(reactions)}개가 모였어요.` +
-    (reported ? ` <span class="warn">신고된 댓글 ${reported}개</span>를 확인해 주세요.` : "");
+    (reported ? ` <span class="warn">신고된 댓글 ${reported}개</span>를 확인해 주세요.` : "") +
+    (D.secret && D.secret.entryCode ? "" : ` <span class="warn">학생 입장 코드</span>를 아직 정하지 않았어요. 운영 설정에서 정해 주세요.`);
   $("#tabDot").hidden = !reported;
   const voters = Object.values(D.votes).filter((v) => v && Object.keys(v).length).length;
-  const people = Math.max(Object.keys(D.users).length, voters);
+  const people = Math.max(Object.keys({ ...D.users, ...D.members }).length, voters);
   $("#voteRateText").textContent = `투표 참여 ${fmt(voters)} / ${fmt(people)}명`;
   const pct = people ? Math.round((voters / people) * 100) : 0;
   $("#voteRateBar i").style.width = pct + "%";
@@ -219,7 +233,7 @@ function workRows() {
   const tally = tallyVotes(D.votes, D.works);
   return Object.entries(D.works).map(([id, w]) => {
     const r = countReactions(D.reactions[id]);
-    return { id, ...w, react: r, comments: Object.keys(D.comments[id] || {}).length, votes: tally[id] || 0, hidden: !!D.hidden[id], email: (D.users[id] && D.users[id].email) || "" };
+    return { id, ...w, react: r, comments: Object.keys(D.comments[id] || {}).length, votes: tally[id] || 0, hidden: !!D.hidden[id], email: acctNote(id), acct: acctFull(id) };
   });
 }
 const wRowEls = new Map();
@@ -289,7 +303,6 @@ function renderWorkDetail() {
   const r = countReactions(D.reactions[id]);
   const votes = tallyVotes(D.votes, D.works)[id] || 0;
   const comments = Object.keys(D.comments[id] || {}).length;
-  const u = D.users[id] || {};
   const hidden = !!D.hidden[id];
   const ver = id + ":" + (w.updatedAt || 0);
   const keepThumb = detailVer === ver ? $(".detail-card .frame", box) : null;
@@ -306,7 +319,7 @@ function renderWorkDetail() {
     <dl class="info">
       <dt>만든 사람</dt><dd>${w.cls}반 ${w.num}번 ${esc(w.name)}</dd>
       <dt>공개 범위</dt><dd>${isClassOnly(w) ? `우리반만 (${w.cls}반 학생과 선생님)` : "전학년"}</dd>
-      <dt>계정</dt><dd>${esc(u.email || "알 수 없음")}</dd>
+      <dt>입장 정보</dt><dd>${esc(acctFull(id) || "알 수 없음")}</dd>
       <dt>링크</dt><dd><a href="${esc(/^https:\/\//.test(w.url) ? w.url : "#")}" target="_blank" rel="noopener noreferrer">${esc(w.url)}</a></dd>
       <dt>소개</dt><dd>${esc(w.desc || "없음")}</dd>
       <dt>올린 시각</dt><dd class="num">${clockText(w.updatedAt || 0)}</dd>
@@ -346,7 +359,7 @@ async function fullDelete(id) {
     ["works/" + id]: null, ["thumbs/" + id]: null, ["hidden/" + id]: null,
     ["reactions/" + id]: null, ["comments/" + id]: null, ["reports/" + id]: null,
   };
-  for (const u of voters) for (const [slot, wid] of Object.entries(D.votes[u] || {})) if (wid === id) updates[`votes/${u}/${slot}`] = null;
+  for (const u of voters) for (const [k, x] of Object.entries(D.votes[u] || {})) if (k === id || x === id) updates[`votes/${u}/${k}`] = null;
   try {
     await db.update(updates);
     UI.wSel = null;
@@ -393,8 +406,8 @@ $("#csvBtn").addEventListener("click", () => {
   const overall = rankedRows(0);
   const classRank = {};
   for (let c = 1; c <= CLASS_COUNT; c++) rankedRows(c).forEach((r) => (classRank[r.id] = r.rank));
-  const head = ["전체 순위", "반 순위", "반", "번호", "이름", "작품 제목", "득표", ...REACTIONS.map((x) => x.label), "반응 합계", "댓글 수", "공개 범위", "숨김", "링크", "계정"];
-  const body = overall.map((r) => [r.rank, classRank[r.id], r.cls, r.num, r.name, r.title, r.votes, ...REACTIONS.map((x) => r.react[x.key]), r.react.total, r.comments, SCOPE_LABEL[isClassOnly(r) ? "class" : "all"], r.hidden ? "숨김" : "", r.url, r.email]);
+  const head = ["전체 순위", "반 순위", "반", "번호", "이름", "작품 제목", "득표", ...REACTIONS.map((x) => x.label), "반응 합계", "댓글 수", "공개 범위", "숨김", "링크", "입장 정보"];
+  const body = overall.map((r) => [r.rank, classRank[r.id], r.cls, r.num, r.name, r.title, r.votes, ...REACTIONS.map((x) => r.react[x.key]), r.react.total, r.comments, SCOPE_LABEL[isClassOnly(r) ? "class" : "all"], r.hidden ? "숨김" : "", r.url, r.acct]);
   const d = new Date();
   downloadCSV(`웹앱전시관_투표결과_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.csv`, [head, ...body]);
   toast("CSV 파일을 내려받았어요");
@@ -404,7 +417,7 @@ $("#csvBtn").addEventListener("click", () => {
 const SWITCHES = [
   ["submitOpen", "작품 올리기", "학생이 작품을 올리고 고칠 수 있어요"],
   ["commentsOpen", "댓글 쓰기", "학생이 응원 댓글을 남길 수 있어요"],
-  ["votingOpen", "투표", "학생이 1명당 5표로 투표할 수 있어요"],
+  ["votingOpen", "투표", "학생이 작품마다 한 표씩, 개수 제한 없이 투표할 수 있어요"],
 ];
 $("#switches").innerHTML = SWITCHES.map(([k, t, s]) => `<label class="switch-row">
   <div><p class="row-title">${t}</p><p class="row-sub" id="sw-${k}-sub">${s}</p></div>
@@ -423,7 +436,36 @@ $$('#hideSeg input').forEach((r) => r.addEventListener("change", async () => {
   try { await db.set("settings/reportHideCount", Number(r.value)); toast(`신고 ${r.value}개부터 가려요`); }
   catch (e) { writeError(e); }
 }));
+/* 학생 입장 코드 */
+function renderEntryCode() {
+  const code = (D.secret && D.secret.entryCode) || "";
+  const n = Object.keys(D.members || {}).length;
+  $("#memberCount").textContent = `입장한 학생 ${fmt(n)}명`;
+  if (!UI.codeDirty) $("#entryCode").value = code;
+  const sub = $("#entryCodeSub");
+  sub.classList.toggle("is-warn", !code);
+  sub.textContent = code
+    ? "학생은 처음 한 번 이 코드와 반, 번호, 이름을 넣고 들어와요. 코드를 바꿔도 이미 들어온 학생은 그대로 들어와요."
+    : "아직 입장 코드가 없어서 학생이 들어올 수 없어요. 코드를 정하고 저장해 주세요.";
+  $("#entryCodeSave").disabled = !UI.codeDirty;
+  $("#entryCodeState").textContent = UI.codeDirty ? "저장하지 않은 내용이 있어요" : "";
+}
+$("#entryCode").addEventListener("input", () => { UI.codeDirty = true; renderEntryCode(); });
+$("#entryCodeSave").addEventListener("click", async () => {
+  const code = normCode($("#entryCode").value);
+  // 짧은 숫자 코드는 여러 번 넣어 보면 맞힐 수 있어서 6자 이상, 영문과 숫자를 섞기를 권해요
+  if (code.length < 6 || code.length > 20) return toast("입장 코드는 띄어쓰기 없이 6~20자로 정해 주세요");
+  try {
+    await db.set("secret/entryCode", code);
+    UI.codeDirty = false;
+    $("#entryCode").value = code;
+    renderEntryCode();
+    toast(`입장 코드를 ${code}(으)로 정했어요`);
+  } catch (e) { writeError(e); }
+});
+
 function renderSettings() {
+  renderEntryCode();
   const s = D.settings;
   $$("#switches [data-key]").forEach((i) => (i.checked = !!s[i.dataset.key]));
   $$('#hideSeg input').forEach((r) => (r.checked = Number(r.value) === Number(s.reportHideCount)));

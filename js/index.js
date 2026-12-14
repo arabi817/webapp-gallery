@@ -1,20 +1,17 @@
 // 학생 전시관
 import {
-  isDemo, CLASS_COUNT, VOTE_LIMIT, REACTIONS, COMMENT_MAX, COMMENT_COOLDOWN_SEC,
+  isDemo, DEMO_ENTRY_CODE, CLASS_COUNT, REACTIONS, COMMENT_MAX, COMMENT_COOLDOWN_SEC,
   TITLE_MAX, DESC_MAX, NAME_MAX, NUM_MAX, DEFAULT_SETTINGS,
 } from "./config.js";
 import { createBackend } from "./backend.js";
 import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, wireDialog, parseBannedWords, findBanned,
-  workNo, clsBadge, timeAgo, countReactions, compressScreenshot, createThumbLoader, bindGate,
-  voteIds, toVoteSlots, isClassOnly,
+  workNo, clsBadge, timeAgo, countReactions, compressScreenshot, createThumbLoader,
+  voteIds, toVoteMap, isClassOnly, normCode,
 } from "./common.js";
 
-mountDemoBanner("예시 모드예요. Firebase 설정을 넣기 전이라 이 기기에만 저장되고, 예시 학생으로 들어가요.");
-if (isDemo) {
-  $("[data-signin]").textContent = "예시 학생으로 입장하기";
-  $("#gateNote").textContent = "예시 모드에서는 로그인 없이 둘러볼 수 있어요";
-}
+mountDemoBanner(`예시 모드예요. Firebase 설정을 넣기 전이라 이 기기에만 저장돼요. 예시 입장 코드: ${DEMO_ENTRY_CODE}`);
+if (isDemo) $("#gateNote").textContent = `예시 입장 코드: ${DEMO_ENTRY_CODE}`;
 $("#searchBox").insertAdjacentHTML("afterbegin", ICON.search);
 
 const backend = await createBackend({ demoRole: "student" });
@@ -23,6 +20,7 @@ const thumbs = createThumbLoader(db);
 
 const S = {
   user: null,
+  member: null, // 입장할 때 적은 반, 번호, 이름 (선생님은 null)
   settings: { ...DEFAULT_SETTINGS },
   banned: parseBannedWords(DEFAULT_SETTINGS.bannedWords),
   works: null, hidden: {}, reactions: {}, comments: {}, myVotes: {}, reports: {},
@@ -35,15 +33,101 @@ const S = {
 sessionStorage.setItem("gallery-seed", S.seed);
 let unsubs = [];
 
-bindGate({ backend, gate: $("#gate"), app: $("#app"), onSignedIn: start, onSignedOut: stop });
+/* ================= 입장: 입장 코드 + 이 기기 전용 익명 계정 =================
+   처음 한 번 입장 코드와 반, 번호, 이름을 넣으면 members/{uid} 가 생기고,
+   다음부터는 그 기기에서 바로 들어온다. 선생님 구글 계정(관리자)은 코드 없이 들어온다. */
+const gate = $("#gate"), appEl = $("#app"), gateErr = $("[data-gate-error]");
+$("#jCls").insertAdjacentHTML("beforeend",
+  Array.from({ length: CLASS_COUNT }, (_, i) => `<option value="${i + 1}">${i + 1}반</option>`).join(""));
+let current = null, joining = false;
+function showGate(msg = "") {
+  gate.hidden = false;
+  appEl.hidden = true;
+  gateErr.textContent = msg;
+}
+function enter(user, member) {
+  if (current && current.uid === user.uid) return;
+  if (current) stop(); // 다른 계정으로 바뀌었으면 이전 구독부터 끊는다
+  current = user;
+  S.member = member || null;
+  gate.hidden = true;
+  appEl.hidden = false;
+  $("#logoutBtn").hidden = !!user.anonymous; // 학생은 로그아웃하면 계정을 잃으니 버튼을 숨긴다
+  $("#meChip").hidden = !S.member;
+  $("#meChip").textContent = S.member ? `${S.member.cls}반 ${S.member.num}번 ${S.member.name}` : "";
+  start(user);
+}
+auth.onChange(async (user) => {
+  if (!user) {
+    if (current) { current = null; stop(); }
+    showGate();
+    return;
+  }
+  if (joining || (current && current.uid === user.uid)) return;
+  // 기다리는 사이 입장 처리가 끝났거나 계정이 바뀌었으면 이 결과는 버린다
+  const stale = () => joining || (current && current.uid === user.uid) || !auth.current || auth.current.uid !== user.uid;
+  let m = null, admin = false;
+  try {
+    m = await db.get("members/" + user.uid);
+    if (!m && !user.anonymous) admin = await auth.isAdmin(user);
+  } catch (e) {
+    console.error(e);
+    if (!stale()) showGate("입장 정보를 확인하지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
+    return;
+  }
+  if (stale()) return;
+  if (m || admin) return enter(user, m);
+  if (!user.anonymous) { await auth.signOut(); return; } // 예전 구글 로그인은 정리하고 입장 화면으로
+  showGate(gateErr.textContent); // 이미 떠 있는 안내(예: 코드가 틀렸어요)는 지우지 않는다
+});
+function joinErrorText(e) {
+  const code = String((e && (e.code || e.message)) || "");
+  if (code.toUpperCase().includes("PERMISSION")) return "입장 코드가 맞지 않아요. 선생님께 다시 확인해 주세요.";
+  if (code.includes("operation-not-allowed") || code.includes("admin-restricted-operation")) return "아직 입장 준비가 안 됐어요. 선생님께 알려 주세요.";
+  if (code.includes("network-request-failed")) return "인터넷 연결이 잠깐 끊겼어요. 연결을 확인하고 다시 눌러 주세요.";
+  if (code.includes("too-many-requests")) return "너무 여러 번 시도했어요. 1분 뒤에 다시 해 주세요.";
+  return "입장하지 못했어요. 잠시 뒤 다시 눌러 주세요.";
+}
+$("#joinForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const code = normCode($("#jCode").value);
+  const cls = Number($("#jCls").value);
+  const num = Number($("#jNum").value);
+  const name = $("#jName").value.trim();
+  const bad =
+    !code ? ["#jCode", "입장 코드를 넣어 주세요."]
+    : !cls ? ["#jCls", "반을 골라 주세요."]
+    : !Number.isInteger(num) || num < 1 || num > NUM_MAX ? ["#jNum", `번호는 1부터 ${NUM_MAX} 사이로 넣어 주세요.`]
+    : !name ? ["#jName", "이름을 넣어 주세요."]
+    : name.length > NAME_MAX ? ["#jName", `이름은 ${NAME_MAX}자까지 넣을 수 있어요.`]
+    : findBanned(name, S.banned) ? ["#jName", "이름에 쓸 수 없는 말이 들어 있어요."]
+    : null;
+  if (bad) { gateErr.textContent = bad[1]; $(bad[0]).focus(); return; }
+  const btn = $("#joinBtn");
+  gateErr.textContent = "";
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  joining = true;
+  try {
+    const user = auth.current || await auth.signInAnon();
+    const member = { code, cls, num, name, joinedAt: db.TS };
+    await db.set("members/" + user.uid, member);
+    joining = false;
+    enter(user, { ...member, joinedAt: Date.now() });
+  } catch (err) {
+    console.error(err);
+    showGate(joinErrorText(err));
+  } finally {
+    joining = false;
+    btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+  }
+});
 
 /* ================= 시작과 끝 ================= */
 function start(user) {
   S.user = user;
   db.enableAutoOffline();
-  db.set("users/" + user.uid, {
-    email: user.email, name: (user.name || "").slice(0, 40), lastLogin: db.TS,
-  }).catch((e) => console.warn("로그인 기록 실패", e));
 
   renderSkeleton();
   buildTabs();
@@ -88,8 +172,8 @@ function scheduleRender() {
 const uid = () => S.user && S.user.uid;
 const myWork = () => (S.works && S.works[uid()]) || null;
 const validVotes = () => voteIds(S.myVotes).filter((w) => S.works && S.works[w]);
-// 우리반만 작품은 내 작품을 올린 반과 같은 반일 때만 보인다 (선생님은 관리 화면에서 모두 봐요)
-const myCls = () => (myWork() && Number(myWork().cls)) || 0;
+// 우리반만 작품은 같은 반 학생에게만 보인다. 반은 내 작품의 반, 없으면 입장할 때 고른 반 (선생님은 관리 화면에서 모두 봐요)
+const myCls = () => (myWork() && Number(myWork().cls)) || (S.member && Number(S.member.cls)) || 0;
 const canSee = (w) => !!w && (w.id === uid() || !isClassOnly(w) || (myCls() > 0 && Number(w.cls) === myCls()));
 const commentCount = (id) => Object.keys(S.comments[id] || {}).length;
 function allWorks() {
@@ -97,8 +181,8 @@ function allWorks() {
     .map(([id, w]) => ({ id, ...w }))
     .filter((w) => (!S.hidden[w.id] || w.id === uid()) && canSee(w));
 }
-// 내 작품이 없어서 아직 못 보는 우리반만 작품 수
-const unseenClassOnly = () => myWork() ? 0
+// 반을 몰라서 못 보는 우리반만 작품 수 (입장 기록이 없는 선생님 계정일 때만)
+const unseenClassOnly = () => myCls() ? 0
   : Object.entries(S.works || {}).filter(([id, w]) => !S.hidden[id] && isClassOnly(w)).length;
 function hashRand(id) {
   let h = S.seed | 0;
@@ -124,11 +208,11 @@ function writeErrorText(e) {
   return "저장하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.";
 }
 
-/* ================= 위쪽: 남은 표, 상태, 올리기 버튼, 반 탭 ================= */
+/* ================= 위쪽: 내 투표 수, 상태, 올리기 버튼, 반 탭 ================= */
 function renderChrome() {
   const s = S.settings;
   const used = validVotes().length;
-  $("#voteLeft").innerHTML = `${ICON.star}<span>남은 표 <b>${VOTE_LIMIT - used}</b>/${VOTE_LIMIT}</span>`;
+  $("#voteLeft").innerHTML = `${ICON.star}<span>내 투표 <b>${used}</b>개</span>`;
   $("#statusLine").innerHTML = [
     ["작품 올리기", s.submitOpen], ["투표", s.votingOpen], ["댓글", s.commentsOpen],
   ].map(([t, on]) => `<li class="${on ? "" : "is-off"}"><i aria-hidden="true"></i>${t} <b>${on ? "열림" : "닫힘"}</b></li>`).join("");
@@ -389,7 +473,6 @@ function renderDetailLive() {
   const mine = id === uid();
   const votes = validVotes();
   const voted = votes.includes(id);
-  const left = VOTE_LIMIT - votes.length;
   const vb = $("#dVote");
   vb.className = `dt-btn dt-btn--l ${voted ? "dt-btn--brand-weak" : "dt-btn--outline"}`;
   vb.setAttribute("aria-pressed", String(voted));
@@ -398,9 +481,8 @@ function renderDetailLive() {
   $("#dVoteHint").textContent = mine
     ? "내 작품에는 투표할 수 없어요. 친구 작품에 투표해 주세요."
     : !s.votingOpen ? "지금은 투표 시간이 아니에요."
-    : voted ? `한 번 더 누르면 투표를 취소해요. 남은 표 ${left}개`
-    : left > 0 ? `남은 표 ${left}개 중 1개를 써요.`
-    : `표를 ${VOTE_LIMIT}개 다 썼어요. 다른 작품 투표를 취소하면 다시 쓸 수 있어요.`;
+    : voted ? "한 번 더 누르면 투표를 취소해요."
+    : "마음에 드는 작품이라면 몇 개든 투표할 수 있어요.";
 
   // 스티커
   const r = S.reactions[id] || {};
@@ -454,13 +536,12 @@ async function toggleVote(id) {
   if (id === uid()) return toast("내 작품에는 투표할 수 없어요");
   const cur = validVotes();
   const has = cur.includes(id);
-  if (!has && cur.length >= VOTE_LIMIT) return toast(`표를 ${VOTE_LIMIT}개 다 썼어요. 다른 작품 투표를 취소하면 다시 쓸 수 있어요`);
   const next = has ? cur.filter((x) => x !== id) : [...cur, id];
   const vb = $("#dVote");
   vb.disabled = true;
   try {
-    await db.set("votes/" + uid(), next.length ? toVoteSlots(next) : null);
-    toast(has ? "투표를 취소했어요" : `투표했어요. 남은 표 ${VOTE_LIMIT - next.length}개`);
+    await db.set("votes/" + uid(), next.length ? toVoteMap(next) : null);
+    toast(has ? "투표를 취소했어요" : `투표했어요. 지금까지 ${next.length}개 작품에 투표했어요`);
   } catch (e) {
     toast(writeErrorText(e));
   } finally {
@@ -568,7 +649,8 @@ function openUpload() {
   const mine = myWork();
   if (!S.settings.submitOpen) return toast("지금은 작품을 올리거나 고칠 수 없어요");
   up = { dirty: false, thumb: null, hasOldThumb: !!mine };
-  const v = mine || { cls: "", num: "", name: (S.user.name || "").slice(0, NAME_MAX), title: "", desc: "", url: "" };
+  const m = S.member || {};
+  const v = mine || { cls: m.cls || "", num: m.num || "", name: (m.name || "").slice(0, NAME_MAX), title: "", desc: "", url: "" };
   const scope = v.scope === "class" ? "class" : "all";
   upload.innerHTML = `
     <div class="sheet-head"><h2 id="uTitle">${mine ? "내 작품 고치기" : "내 작품 올리기"}</h2>

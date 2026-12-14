@@ -1,13 +1,13 @@
 // 데이터 층: Firebase(Realtime Database + Auth)와 데모(localStorage)를 같은 모양으로 다룬다.
 // 화면 코드는 db.listen / db.get / db.set / db.update / db.remove / auth.* 만 쓴다.
 import {
-  firebaseConfig, isDemo, adminEmails, SCHOOL_DOMAIN, ONLY_SCHOOL_ACCOUNTS, FIREBASE_VERSION, VOTE_LIMIT,
+  firebaseConfig, isDemo, adminEmails, SCHOOL_DOMAIN, FIREBASE_VERSION,
 } from "./config.js";
 
 export const TS = { ".sv": "timestamp" };
 
 const DEMO_ACCOUNTS = {
-  student: { uid: "demo-me", email: `student@${SCHOOL_DOMAIN}`, name: "나유락", emailVerified: true },
+  student: { uid: "demo-me", email: "", name: "", emailVerified: false, anonymous: true },
   teacher: { uid: "demo-teacher", email: `teacher@${SCHOOL_DOMAIN}`, name: "담임 선생님", emailVerified: true },
 };
 
@@ -18,14 +18,6 @@ export function isAdminEmail(email) {
   const e = email.toLowerCase();
   if (isDemo && e === DEMO_ACCOUNTS.teacher.email) return true;
   return adminEmails.some((a) => a.toLowerCase() === e);
-}
-export function isSchoolEmail(email) {
-  return !!email && email.toLowerCase().endsWith("@" + SCHOOL_DOMAIN);
-}
-// 들어올 수 있는 계정인지: 제한을 풀어 두면 모든 구글 계정
-export function isAllowedEmail(email) {
-  if (!email) return false;
-  return !ONLY_SCHOOL_ACCOUNTS || isSchoolEmail(email) || isAdminEmail(email);
 }
 
 export async function createBackend({ demoRole = "student" } = {}) {
@@ -48,7 +40,7 @@ async function createFirebaseBackend() {
   auth.languageCode = "ko";
 
   const mapUser = (u) =>
-    u ? { uid: u.uid, email: u.email || "", name: u.displayName || "", emailVerified: u.emailVerified } : null;
+    u ? { uid: u.uid, email: u.email || "", name: u.displayName || "", emailVerified: u.emailVerified, anonymous: !!u.isAnonymous } : null;
 
   // 리디렉트 로그인에서 돌아왔을 때 생긴 오류를 잡아 둔다
   let redirectError = null;
@@ -71,11 +63,13 @@ async function createFirebaseBackend() {
         return A.onAuthStateChanged(auth, (u) => cb(mapUser(u)));
       },
       get redirectError() { return redirectError; },
-      async signIn({ schoolHint = false } = {}) {
+      get current() { return mapUser(auth.currentUser); },
+      // 학생: 이 기기 전용 익명 계정. 로그아웃하거나 방문 기록을 지우면 다시 찾을 수 없어요.
+      async signInAnon() { return mapUser((await A.signInAnonymously(auth)).user); },
+      // 선생님: 구글 계정 (관리 화면, TV 화면)
+      async signIn() {
         const provider = new A.GoogleAuthProvider();
-        const params = { prompt: "select_account" };
-        if (schoolHint && ONLY_SCHOOL_ACCOUNTS) params.hd = SCHOOL_DOMAIN;
-        provider.setCustomParameters(params);
+        provider.setCustomParameters({ prompt: "select_account" });
         try {
           await A.signInWithPopup(auth, provider);
         } catch (e) {
@@ -119,7 +113,7 @@ async function createFirebaseBackend() {
 /* ------------------------------------------------------------------ */
 /*  데모: localStorage에 나무 모양 데이터를 두고 세 페이지가 함께 쓴다   */
 /* ------------------------------------------------------------------ */
-const DEMO_KEY = "yurak-gallery-demo-v2";
+const DEMO_KEY = "yurak-gallery-demo-v3";
 const DEMO_LOGIN_KEY = "yurak-gallery-demo-login-";
 
 async function createDemoBackend(role) {
@@ -204,6 +198,14 @@ async function createDemoBackend(role) {
     if (isAdminEmail(user.email)) return;
     const k = split(path);
     const s = getAt("settings") || {};
+    if (k[0] === "secret") throw permission();
+    // 입장: 내 칸에, 지금 입장 코드와 같은 코드를 적어야 들어올 수 있다
+    if (k[0] === "members") {
+      const code = getAt("secret/entryCode");
+      if (k[1] !== user.uid || k.length !== 2 || !val || !code || val.code !== code) throw permission();
+      return;
+    }
+    if (!getAt("members/" + user.uid)) throw permission();
     if (k[0] === "works" || k[0] === "thumbs") {
       if (k[1] !== user.uid) throw permission();
       if (val != null && !s.submitOpen) throw permission();
@@ -213,9 +215,8 @@ async function createDemoBackend(role) {
       if (!s.votingOpen) throw permission();
       const v = k.length === 2 ? val : null;
       if (v) {
-        const keys = Object.keys(v), ids = Object.values(v);
-        if (keys.length > VOTE_LIMIT || keys.some((x) => !/^s[1-5]$/.test(x))) throw permission();
-        if (ids.includes(user.uid) || new Set(ids).size !== ids.length) throw permission();
+        // 작품마다 true 한 칸, 내 작품과 없는 작품은 안 됨 (개수 제한 없음)
+        if (Object.entries(v).some(([w, x]) => x !== true || w === user.uid || !getAt("works/" + w))) throw permission();
       }
     }
     if (k[0] === "comments" && val != null && !s.commentsOpen) throw permission();
@@ -239,6 +240,14 @@ async function createDemoBackend(role) {
     auth: {
       onChange(cb) { authListeners.add(cb); setTimeout(() => cb(user ? { ...user } : null), 0); return () => authListeners.delete(cb); },
       redirectError: null,
+      get current() { return user ? { ...user } : null; },
+      async signInAnon() {
+        await wait(250);
+        user = DEMO_ACCOUNTS.student;
+        localStorage.setItem(DEMO_LOGIN_KEY + role, "1");
+        emitAuth();
+        return { ...user };
+      },
       async signIn() {
         await wait(250);
         user = DEMO_ACCOUNTS[role];

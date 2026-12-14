@@ -1,5 +1,5 @@
 // 데모 모드 예시 데이터: 과학 주제 웹앱 13점, SVG 썸네일, 가짜 반응, 투표, 댓글
-import { DEFAULT_SETTINGS, SCHOOL_DOMAIN } from "./config.js";
+import { DEFAULT_SETTINGS, DEMO_ENTRY_CODE } from "./config.js";
 
 const svgUrl = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 
@@ -130,11 +130,12 @@ export function buildDemoData() {
   const H = 3600 * 1000;
   const d = {
     settings: { ...DEFAULT_SETTINGS },
-    users: {}, works: {}, thumbs: {}, reactions: {}, votes: {}, comments: {}, reports: {}, hidden: {},
+    secret: { entryCode: DEMO_ENTRY_CODE },
+    members: {}, works: {}, thumbs: {}, reactions: {}, votes: {}, comments: {}, reports: {}, hidden: {},
   };
 
   WORKS.forEach(([uid, cls, num, name, title, desc, art, pal], i) => {
-    d.users[uid] = { email: `y26${String(cls).padStart(2, "0")}${String(num).padStart(2, "0")}@${SCHOOL_DOMAIN}`, name, lastLogin: now - i * 2 * H };
+    d.members[uid] = { code: DEMO_ENTRY_CODE, cls, num, name, joinedAt: now - (i * 5 + 3) * H };
     d.works[uid] = {
       title, desc, name, cls, num,
       url: `https://gemini.google.com/share/demo${uid}${i}a7`,
@@ -146,7 +147,7 @@ export function buildDemoData() {
   VOTER_NAMES.forEach((name, i) => {
     const uid = "v" + String(i + 1).padStart(2, "0");
     const cls = (i % 10) + 1, num = 20 + i;
-    d.users[uid] = { email: `y26${String(cls).padStart(2, "0")}${num}@${SCHOOL_DOMAIN}`, name, lastLogin: now - i * H };
+    d.members[uid] = { code: DEMO_ENTRY_CODE, cls, num, name, joinedAt: now - i * H };
   });
 
   const everyone = [...WORKS.map((w) => w[0]), ...VOTER_NAMES.map((_, i) => "v" + String(i + 1).padStart(2, "0"))];
@@ -171,8 +172,8 @@ export function buildDemoData() {
   }
   for (const u of everyone) {
     if (r() < 0.25) continue; // 아직 투표 안 한 사람
-    const picks = workIds.filter((w) => w !== u && sees(u, w)).sort((a, b) => r() * weight[b] - r() * weight[a]).slice(0, 1 + Math.floor(r() * 5));
-    d.votes[u] = Object.fromEntries(picks.map((w, i) => ["s" + (i + 1), w]));
+    const picks = workIds.filter((w) => w !== u && sees(u, w)).sort((a, b) => r() * weight[b] - r() * weight[a]).slice(0, 1 + Math.floor(r() * 8));
+    d.votes[u] = Object.fromEntries(picks.map((w) => [w, true]));
   }
   let c = 0;
   for (const w of workIds) {

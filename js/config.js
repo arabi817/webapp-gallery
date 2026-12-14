@@ -13,12 +13,13 @@ export const firebaseConfig = {
   appId: "1:175264405658:web:eb9e0e9cab7099a47de723",
 };
 
-// 2) 학교 구글 계정 도메인
-//    ONLY_SCHOOL_ACCOUNTS = false 이면 어떤 구글 계정이든 로그인할 수 있어요(지금 설정).
-//    true 로 바꾸면 @yurak.ms.kr 계정과 관리자만 들어올 수 있어요.
-//    true 로 바꿀 때는 database.rules.json 의 auth != null 부분도 설치안내.md 대로 바꿔 주세요.
-export const SCHOOL_DOMAIN = "yurak.ms.kr";
-export const ONLY_SCHOOL_ACCOUNTS = false;
+// 2) 학생 입장 방식: 구글 로그인 없이, 선생님이 정한 '입장 코드'와 반·번호·이름을 넣고 들어와요.
+//    한 번 들어오면 그 기기가 곧 그 학생의 계정이 돼요(Firebase 익명 로그인).
+//    Firebase 콘솔 > Authentication > 로그인 방법에서 '익명'을 켜 두어야 해요.
+//    입장 코드는 관리 화면 > 운영 설정에서 정해요. 이 파일에는 적지 않아요(공개 사이트라서).
+//    선생님(관리 화면, TV 화면)은 지금처럼 구글 계정으로 로그인해요.
+export const SCHOOL_DOMAIN = "yurak.ms.kr"; // 예시 모드의 가짜 선생님 이메일에만 써요
+export const DEMO_ENTRY_CODE = "123456";    // 예시 모드에서만 쓰는 입장 코드
 
 // 3) 관리자(선생님)는 database.rules.json 맨 위 줄에 적은 이메일로 정해져요.
 //    이 파일은 공개 사이트에 그대로 올라가니 여기에는 이메일을 적지 않아도 돼요(비워 두기).
@@ -28,7 +29,6 @@ export const adminEmails = [];
 export const SCHOOL_NAME = "유락여자중학교";
 export const GALLERY_TITLE = "2학년 웹앱 전시관";
 export const CLASS_COUNT = 10;
-export const VOTE_LIMIT = 5;
 export const COMMENT_MAX = 50;
 export const COMMENT_COOLDOWN_SEC = 10;
 export const TITLE_MAX = 30;

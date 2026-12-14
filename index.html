@@ -29,9 +29,23 @@
         <hr class="poster-rule">
         <p class="poster-lead">친구들이 제미나이 캔버스로 만든 웹앱을 구경하고 응원해요</p>
       </div>
-      <button type="button" class="dt-btn dt-btn--primary dt-btn--l dt-btn--block" data-signin>구글 계정으로 입장하기</button>
-      <p class="gate-note" id="gateNote">학교 구글 계정으로 로그인하면 돼요</p>
-      <p class="gate-error" data-gate-error role="alert"></p>
+      <form class="gate-form" id="joinForm" novalidate>
+        <div class="field">
+          <label for="jCode">입장 코드</label>
+          <input id="jCode" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="선생님이 알려 준 코드" required>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="jCls">반</label><select id="jCls" required><option value="">반 고르기</option></select></div>
+          <div class="field"><label for="jNum">번호</label><input id="jNum" type="number" inputmode="numeric" min="1" max="40" placeholder="예: 7" required></div>
+        </div>
+        <div class="field">
+          <label for="jName">이름</label>
+          <input id="jName" maxlength="10" autocomplete="name" placeholder="예: 김유락" required>
+        </div>
+        <p class="gate-error" data-gate-error role="alert"></p>
+        <button type="submit" class="dt-btn dt-btn--primary dt-btn--l dt-btn--block" id="joinBtn">입장하기</button>
+      </form>
+      <p class="gate-note" id="gateNote">이 기기로 처음 한 번만 입장하면 다음부터는 바로 들어와요</p>
     </div>
   </section>
 
@@ -41,8 +55,9 @@
       <div class="topbar-inner">
         <a class="brand" href="./">웹앱 전시관 <small>유락여중 2학년</small></a>
         <div class="topbar-right">
+          <span class="me-chip" id="meChip" hidden></span>
           <span class="vote-left num" id="voteLeft" aria-live="polite"></span>
-          <button type="button" class="dt-btn dt-btn--ghost dt-btn--s" id="logoutBtn">로그아웃</button>
+          <button type="button" class="dt-btn dt-btn--ghost dt-btn--s" id="logoutBtn" hidden>로그아웃</button>
         </div>
       </div>
     </header>
@@ -52,7 +67,7 @@
         <div>
           <p class="hero-kicker">유락여자중학교 2학년 기획 전시</p>
           <h1 class="hero-title" id="heroTitle">2학년 웹앱 전시관</h1>
-          <p class="hero-lead">제미나이 캔버스로 만든 웹앱을 전시하고 있어요. 마음에 드는 작품에 스티커를 붙이고, 가장 좋은 작품 5개에 투표해 주세요.</p>
+          <p class="hero-lead">제미나이 캔버스로 만든 웹앱을 전시하고 있어요. 마음에 드는 작품에 스티커를 붙이고, 좋은 작품에는 몇 개든 투표해 주세요.</p>
           <div class="hero-actions">
             <button type="button" class="dt-btn dt-btn--primary dt-btn--l" id="uploadBtn">내 작품 올리기</button>
             <p class="hint" id="uploadHint"></p>
