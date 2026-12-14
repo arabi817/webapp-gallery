@@ -1,13 +1,13 @@
 // 학생 전시관
 import {
   isDemo, CLASS_COUNT, REACTIONS, COMMENT_MAX, COMMENT_COOLDOWN_SEC,
-  TITLE_MAX, DESC_MAX, NAME_MAX, NUM_MAX, DEFAULT_SETTINGS,
+  TITLE_MAX, DESC_MAX, NAME_MAX, NUM_MAX, DEFAULT_SETTINGS, WORKS_PER_STUDENT,
 } from "./config.js";
 import { createBackend } from "./backend.js";
 import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, wireDialog, parseBannedWords, findBanned,
   workNo, clsBadge, timeAgo, countReactions, compressScreenshot, createThumbLoader,
-  voteIds, toVoteMap, isClassOnly, normCode, CODE_RE, classCode, cleanUrl,
+  voteIds, toVoteMap, isClassOnly, normCode, CODE_RE, classCode, cleanUrl, slotIds, ownerOf,
 } from "./common.js";
 
 mountDemoBanner(`예시 모드예요. Firebase 설정을 넣기 전이라 이 기기에만 저장돼요. 예시 입장 코드: ${classCode(1)}(1반) ~ ${classCode(CLASS_COUNT)}(${CLASS_COUNT}반)`);
@@ -200,16 +200,26 @@ function scheduleRender() {
 
 /* ================= 도우미 ================= */
 const uid = () => S.user && S.user.uid;
-const myWork = () => (S.works && S.works[uid()]) || null;
+// 내 작품들 (1명당 WORKS_PER_STUDENT 개까지, 자리 순서대로)
+const isMine = (id) => !!uid() && ownerOf(id) === uid();
+const myWorks = () => (S.works ? slotIds(uid()).filter((id) => S.works[id]).map((id) => ({ id, ...S.works[id] })) : []);
+const myWork = () => myWorks()[0] || null;
+// 새 작품 자리: 빈 자리 중 예전 스티커·댓글이 안 남은 자리를 먼저 쓴다
+function freeSlot() {
+  if (!S.works) return null;
+  const free = slotIds(uid()).filter((id) => !S.works[id]);
+  const clean = free.find((id) => !countReactions(S.reactions[id]).total && !commentCount(id));
+  return clean || free[0] || null;
+}
 const validVotes = () => voteIds(S.myVotes).filter((w) => S.works && S.works[w]);
 // 우리반만 작품은 같은 반 학생에게만 보인다. 반은 내 작품의 반, 없으면 입장할 때 고른 반 (선생님은 관리 화면에서 모두 봐요)
 const myCls = () => (myWork() && Number(myWork().cls)) || (S.member && Number(S.member.cls)) || 0;
-const canSee = (w) => !!w && (w.id === uid() || !isClassOnly(w) || (myCls() > 0 && Number(w.cls) === myCls()));
+const canSee = (w) => !!w && (isMine(w.id) || !isClassOnly(w) || (myCls() > 0 && Number(w.cls) === myCls()));
 const commentCount = (id) => Object.keys(S.comments[id] || {}).length;
 function allWorks() {
   return Object.entries(S.works || {})
     .map(([id, w]) => ({ id, ...w }))
-    .filter((w) => (!S.hidden[w.id] || w.id === uid()) && canSee(w));
+    .filter((w) => (!S.hidden[w.id] || isMine(w.id)) && canSee(w));
 }
 // 반을 몰라서 못 보는 우리반만 작품 수 (입장 기록이 없는 선생님 계정일 때만)
 const unseenClassOnly = () => myCls() ? 0
@@ -247,13 +257,16 @@ function renderChrome() {
     ["작품 올리기", s.submitOpen], ["투표", s.votingOpen], ["댓글", s.commentsOpen],
   ].map(([t, on]) => `<li class="${on ? "" : "is-off"}"><i aria-hidden="true"></i>${t} <b>${on ? "열림" : "닫힘"}</b></li>`).join("");
 
-  const mine = myWork();
+  const n = myWorks().length;
+  const full = n >= WORKS_PER_STUDENT;
   const btn = $("#uploadBtn");
-  btn.innerHTML = `${ICON.upload}${mine ? "내 작품 고치기" : "내 작품 올리기"}`;
+  btn.innerHTML = full ? `${ICON.edit}내 작품 고치기` : `${ICON.upload}${n ? "작품 하나 더 올리기" : "내 작품 올리기"}`;
   btn.disabled = !s.submitOpen;
   $("#uploadHint").textContent = !s.submitOpen
     ? "지금은 작품을 올리거나 고칠 수 없어요"
-    : mine ? "작품은 1명당 1개예요. 고치면 지금 작품이 바뀌어요" : "";
+    : !n ? `1명당 ${WORKS_PER_STUDENT}개까지 올릴 수 있어요`
+    : full ? `${WORKS_PER_STUDENT}개를 다 올렸어요. 고치려면 내 작품을 눌러요`
+    : `${WORKS_PER_STUDENT - n}개 더 올릴 수 있어요. 고치려면 내 작품을 눌러요`;
 
   const list = allWorks();
   $("#workCount").innerHTML = `${fmt(list.length)}<small>점</small>`;
@@ -320,7 +333,7 @@ function emptyHTML() {
   const q = S.query.trim();
   if (q) return `<li class="empty"><div class="empty-icon">${ICON.search}</div>
     <h2>'${esc(q)}'와 맞는 작품이 없어요</h2><p>제목이나 이름을 조금 다르게 적어 보거나, 반 탭을 "전체"로 바꿔 보세요.</p></li>`;
-  const canUpload = S.settings.submitOpen && !myWork();
+  const canUpload = S.settings.submitOpen && myWorks().length < WORKS_PER_STUDENT;
   return `<li class="empty"><div class="empty-icon">${ICON.grid}</div>
     <h2>${S.cls ? S.cls + "반 작품이 아직 없어요" : "아직 전시된 작품이 없어요"}</h2>
     <p>${canUpload ? "첫 번째로 작품을 걸어 볼까요?" : "친구들이 작품을 올리면 여기에 걸려요."}</p>
@@ -359,7 +372,7 @@ function renderGrid() {
   const votes = new Set(validVotes());
   list.forEach((w, i) => {
     const c = countReactions(S.reactions[w.id]);
-    const mine = w.id === uid();
+    const mine = isMine(w.id);
     const voted = votes.has(w.id);
     let entry = cardEls.get(w.id);
     if (!entry) {
@@ -428,7 +441,7 @@ function openDetail(id) {
   const safeUrl = /^https:\/\//i.test(url) ? url : "";
   detail.innerHTML = `
     <div class="sheet-head">
-      ${clsBadge(w.cls)}<span class="work-no">${workNo(w)}</span>
+      ${clsBadge(w.cls)}<span class="work-no">${workNo(w, id)}</span>
       <button type="button" class="icon-btn" data-close aria-label="닫기">${ICON.close}</button>
     </div>
     <div class="sheet-body">
@@ -468,7 +481,7 @@ function openDetail(id) {
       </div>
     </div>`;
   thumbs.paintNow($(".thumb", detail));
-  $("#dVote").addEventListener("click", () => (id === uid() ? editFromDetail() : toggleVote(id)));
+  $("#dVote").addEventListener("click", () => (isMine(id) ? editFromDetail(id) : toggleVote(id)));
   $("#dStickers").addEventListener("click", (e) => {
     const b = e.target.closest(".sticker");
     if (b) toggleReaction(id, b.dataset.key);
@@ -495,13 +508,13 @@ function renderDetailLive() {
   const id = S.openId;
   if (!id || !detail.open && !$("#dVote")) return;
   const w = S.works && S.works[id];
-  if (!w || (S.hidden[id] && id !== uid()) || !canSee({ id, ...w })) {
+  if (!w || (S.hidden[id] && !isMine(id)) || !canSee({ id, ...w })) {
     if (detail.open) { detail.close(); toast("이 작품은 지금 볼 수 없어요"); }
     return;
   }
   // 투표 버튼
   const s = S.settings;
-  const mine = id === uid();
+  const mine = isMine(id);
   const votes = validVotes();
   const voted = votes.includes(id);
   const vb = $("#dVote");
@@ -562,15 +575,15 @@ function renderComments() {
 }
 
 /* 자세히 보기에서 내 작품 고치기 */
-function editFromDetail() {
+function editFromDetail(id) {
   if (detail.open) detail.close();
-  openUpload();
+  openUpload(id);
 }
 
 /* 투표 */
 async function toggleVote(id) {
   if (!S.settings.votingOpen) return toast("지금은 투표 시간이 아니에요");
-  if (id === uid()) return toast("내 작품에는 투표할 수 없어요");
+  if (isMine(id)) return toast("내 작품에는 투표할 수 없어요");
   const cur = validVotes();
   const has = cur.includes(id);
   const next = has ? cur.filter((x) => x !== id) : [...cur, id];
@@ -681,19 +694,41 @@ function checkUrl(v) {
   return ok ? {} : { warn: "제미나이나 구글 사이트 링크가 아닌 것 같아요. 친구들이 열 수 있는 링크인지 한 번 더 확인해 주세요" };
 }
 
-function openUpload() {
+// 작품을 다 올렸으면 내 작품 카드를 반짝여 알려 준다 (고치기는 카드를 눌러서)
+function pointToMyWorks() {
+  toast(`작품은 1명당 ${WORKS_PER_STUDENT}개까지예요. 고칠 작품을 누른 다음 '내 작품 고치기'를 눌러요`);
+  S.cls = 0; S.query = ""; $("#search").value = "";
+  sessionStorage.setItem("gallery-cls", "0");
+  renderChrome();
+  renderGrid();
+  setTimeout(() => {
+    const els = myWorks().map((w) => cardEls.get(w.id)).filter(Boolean).map((c) => c.el);
+    if (!els.length) return;
+    els[0].scrollIntoView({ block: "center", behavior: "smooth" });
+    els.forEach((el) => { el.classList.add("is-flash"); setTimeout(() => el.classList.remove("is-flash"), 1600); });
+  }, 250);
+}
+
+// id 를 주면 그 작품 고치기, 안 주면 빈 자리에 새 작품 올리기
+function openUpload(editId) {
   if (!S.works) return;
-  const mine = myWork();
   if (!S.settings.submitOpen) return toast("지금은 작품을 올리거나 고칠 수 없어요");
-  up = { dirty: false, thumb: null, hasOldThumb: !!mine };
+  const editing = editId && isMine(editId) && S.works[editId] ? editId : null;
+  const id = editing || freeSlot();
+  if (!id) return pointToMyWorks();
+  const mine = editing ? S.works[editing] : null;
+  const count = myWorks().length;
+  up = { id, dirty: false, thumb: null, hasOldThumb: !!mine };
   const m = S.member || {};
-  const v = mine || { cls: m.cls || "", num: m.num || "", name: (m.name || "").slice(0, NAME_MAX), title: "", desc: "", url: "" };
+  const first = myWork();
+  const base = first || { cls: m.cls || "", num: m.num || "", name: (m.name || "").slice(0, NAME_MAX) };
+  const v = mine || { cls: base.cls, num: base.num, name: base.name, title: "", desc: "", url: "" };
   const scope = v.scope === "class" ? "class" : "all";
   upload.innerHTML = `
-    <div class="sheet-head"><h2 id="uTitle">${mine ? "내 작품 고치기" : "내 작품 올리기"}</h2>
+    <div class="sheet-head"><h2 id="uTitle">${mine ? "내 작품 고치기" : count ? "작품 하나 더 올리기" : "내 작품 올리기"}</h2>
       <button type="button" class="icon-btn" id="uClose" aria-label="닫기">${ICON.close}</button></div>
     <form class="sheet-body form" id="uForm" novalidate>
-      <p class="form-intro">작품은 1명당 1개예요. ${mine ? "고친 내용은 바로 전시관에 반영돼요." : "올리면 바로 전시관에 걸려요."}</p>
+      <p class="form-intro">작품은 1명당 ${WORKS_PER_STUDENT}개까지 올릴 수 있어요. ${mine ? "고친 내용은 바로 전시관에 반영돼요." : `올리면 바로 전시관에 걸려요. (${count + 1}번째 작품)`}</p>
       <div class="field-row">
         <div class="field" data-f="cls"><label for="fCls">반</label>
           <select id="fCls" required><option value="">반 고르기</option>
@@ -744,7 +779,7 @@ function openUpload() {
     </div>`;
 
   if (mine) {
-    thumbs.get(uid(), mine.updatedAt).then((d) => {
+    thumbs.get(id, mine.updatedAt).then((d) => {
       if (d && !up.thumb) { $("#shotPreview").src = d; $("#shotPreview").hidden = false; }
       else if (!d) { $("#shotPicker").classList.remove("has-image"); up.hasOldThumb = false; }
     });
@@ -843,10 +878,11 @@ async function saveWork() {
   const btn = $("#uSave");
   btn.disabled = true;
   btn.setAttribute("aria-busy", "true");
-  const isNew = !myWork();
+  const wid = up.id;
+  const isNew = !S.works[wid];
   try {
-    const updates = { ["works/" + uid()]: { ...data, updatedAt: db.TS } };
-    if (up.thumb) updates["thumbs/" + uid()] = up.thumb;
+    const updates = { ["works/" + wid]: { ...data, updatedAt: db.TS } };
+    if (up.thumb) updates["thumbs/" + wid] = up.thumb;
     await db.update(updates);
     up.dirty = false;
     upload.close();
@@ -857,7 +893,7 @@ async function saveWork() {
     renderChrome();
     renderGrid();
     setTimeout(() => {
-      const c = cardEls.get(uid());
+      const c = cardEls.get(wid);
       if (!c) return;
       c.el.scrollIntoView({ block: "center", behavior: "smooth" });
       c.el.classList.add("is-flash");
@@ -874,7 +910,7 @@ async function saveWork() {
 function askRemove() {
   const area = $("#removeArea");
   area.innerHTML = `<div class="inline-confirm" role="alertdialog" aria-labelledby="rmText">
-    <p id="rmText"><strong>작품을 전시관에서 내릴까요?</strong><br>나중에 다시 올리면 받은 스티커와 댓글이 그대로 돌아와요.</p>
+    <p id="rmText"><strong>작품을 전시관에서 내릴까요?</strong><br>내린 작품은 친구들에게 보이지 않아요.</p>
     <div class="row"><button type="button" class="dt-btn dt-btn--weak" id="rmNo">닫기</button>
     <button type="button" class="dt-btn dt-btn--critical" id="rmYes">작품 내리기</button></div></div>`;
   area.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -883,7 +919,7 @@ function askRemove() {
   $("#rmYes").addEventListener("click", async () => {
     $("#rmYes").disabled = true;
     try {
-      await db.update({ ["works/" + uid()]: null, ["thumbs/" + uid()]: null });
+      await db.update({ ["works/" + up.id]: null, ["thumbs/" + up.id]: null });
       up.dirty = false;
       upload.close();
       toast("작품을 내렸어요");

@@ -1,5 +1,5 @@
 // 세 페이지가 함께 쓰는 도구: 아이콘, 토스트, 확인창, 금지어, 썸네일 압축과 캐시, 순위 계산
-import { isDemo, REACTIONS, ENTRY_CODE_PREFIX } from "./config.js";
+import { isDemo, REACTIONS, ENTRY_CODE_PREFIX, WORKS_PER_STUDENT } from "./config.js";
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -131,7 +131,11 @@ export function findBanned(text, list) {
 }
 
 /* ---------------- 반 색, 작품 번호, 시간 ---------------- */
-export const workNo = (w) => `No. ${String(w.cls).padStart(2, "0")}${String(w.num).padStart(2, "0")}`;
+// 작품 번호: 반·번호 네 자리, 둘째 작품부터 뒤에 -2, -3 (id 는 w.id 나 둘째 인자로)
+export const workNo = (w, id = w.id) => {
+  const slot = String(id || "").split("_")[1];
+  return `No. ${String(w.cls).padStart(2, "0")}${String(w.num).padStart(2, "0")}${slot ? "-" + slot : ""}`;
+};
 export const clsBadge = (cls, extra = "") => `<span class="cls-badge cls-${cls} ${extra}">${cls}반</span>`;
 export function timeAgo(ts) {
   if (!ts) return "";
@@ -180,6 +184,9 @@ export function tallyVotes(votes, works) {
   for (const v of Object.values(votes || {})) for (const w of voteIds(v)) if (works[w]) t[w] = (t[w] || 0) + 1;
   return t;
 }
+/* 작품 자리: 첫 작품은 계정 id 그대로, 둘째부터 "계정id_2", "계정id_3" (예전 작품은 그대로 첫 자리) */
+export const slotIds = (uid) => Array.from({ length: WORKS_PER_STUDENT }, (_, i) => (i ? `${uid}_${i + 1}` : String(uid)));
+export const ownerOf = (wid) => String(wid || "").split("_")[0];
 /* 공개 범위: scope 가 "class" 면 같은 반 학생과 선생님만 본다. 값이 없으면 전학년 */
 export const isClassOnly = (w) => !!w && w.scope === "class";
 export const SCOPE_LABEL = { class: "우리반만", all: "전학년" };

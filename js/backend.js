@@ -3,6 +3,7 @@
 import {
   firebaseConfig, isDemo, adminEmails, SCHOOL_DOMAIN, FIREBASE_VERSION,
 } from "./config.js";
+import { slotIds, ownerOf } from "./common.js";
 
 export const TS = { ".sv": "timestamp" };
 
@@ -208,7 +209,7 @@ async function createDemoBackend(role) {
     }
     if (!getAt("members/" + user.uid)) throw permission();
     if (k[0] === "works" || k[0] === "thumbs") {
-      if (k[1] !== user.uid) throw permission();
+      if (!slotIds(user.uid).includes(k[1])) throw permission();
       if (val != null && !s.submitOpen) throw permission();
     }
     if (k[0] === "votes") {
@@ -217,7 +218,7 @@ async function createDemoBackend(role) {
       const v = k.length === 2 ? val : null;
       if (v) {
         // 작품마다 true 한 칸, 내 작품과 없는 작품은 안 됨 (개수 제한 없음)
-        if (Object.entries(v).some(([w, x]) => x !== true || w === user.uid || !getAt("works/" + w))) throw permission();
+        if (Object.entries(v).some(([w, x]) => x !== true || ownerOf(w) === user.uid || !getAt("works/" + w))) throw permission();
       }
     }
     if (k[0] === "comments" && val != null && !s.commentsOpen) throw permission();

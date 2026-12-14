@@ -37,6 +37,8 @@ export const TITLE_MAX = 30;
 export const DESC_MAX = 150;
 export const NAME_MAX = 10;
 export const NUM_MAX = 40;
+// 1명당 올릴 수 있는 작품 수. 바꾸면 database.rules.json 의 works·thumbs·votes 규칙도 같은 수로 고쳐야 해요
+export const WORKS_PER_STUDENT = 3;
 
 // 반응 스티커 5종 (키는 데이터베이스 규칙과 같아야 해요)
 export const REACTIONS = [

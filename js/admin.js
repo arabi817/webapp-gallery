@@ -4,7 +4,7 @@ import { createBackend } from "./backend.js";
 import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, confirmDialog, parseBannedWords, workNo, clsBadge,
   clockText, countReactions, assignRanks, tallyVotes, createThumbLoader, bindGate, downloadCSV,
-  voteIds, isClassOnly, SCOPE_LABEL, normCode, CODE_RE, classCode, cleanUrl,
+  voteIds, isClassOnly, SCOPE_LABEL, normCode, CODE_RE, classCode, cleanUrl, ownerOf,
 } from "./common.js";
 
 mountDemoBanner("예시 모드예요. 이 기기에만 저장되고, 선생님 계정으로 들어가요.");
@@ -90,13 +90,13 @@ function who(uid) {
   return { label, email: acctNote(uid) };
 }
 // 작품에 적은 이름과 입장할 때 적은 이름이 다를 때만 덧붙여 보여 준다
-function acctNote(uid) {
-  const w = D.works[uid], m = D.members[uid], u = D.users[uid];
+function acctNote(wid) {
+  const w = D.works[wid], m = D.members[ownerOf(wid)], u = D.users[ownerOf(wid)];
   if (m) return w && memberText(m) !== `${w.cls}반 ${w.num}번 ${w.name}` ? `입장: ${memberText(m)}` : "";
   return (u && u.email) || "";
 }
-function acctFull(uid) {
-  const m = D.members[uid], u = D.users[uid];
+function acctFull(wid) {
+  const m = D.members[ownerOf(wid)], u = D.users[ownerOf(wid)];
   if (m) return `${memberText(m)} (${clockText(m.joinedAt || 0)} 입장)`;
   return (u && u.email) || "";
 }
@@ -308,7 +308,7 @@ function renderWorkDetail() {
   const keepThumb = detailVer === ver ? $(".detail-card .frame", box) : null;
   box.innerHTML = `<article class="detail-card">
     <div class="detail-head">
-      <div class="detail-name"><div class="label-top">${clsBadge(w.cls)}<span class="work-no">${workNo(w)}</span>${hidden ? `<span class="tag tag--hidden">학생 화면에서 숨김</span>` : ""}</div>
+      <div class="detail-name"><div class="label-top">${clsBadge(w.cls)}<span class="work-no">${workNo(w, id)}</span>${hidden ? `<span class="tag tag--hidden">학생 화면에서 숨김</span>` : ""}</div>
         <h2>${esc(w.title)}</h2></div>
       <div class="detail-buttons">
         <button type="button" class="dt-btn dt-btn--weak dt-btn--s" id="wHide">${hidden ? ICON.eye + "다시 보이기" : ICON.eyeOff + "숨기기"}</button>
