@@ -4,7 +4,7 @@ import { createBackend } from "./backend.js";
 import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, confirmDialog, parseBannedWords, workNo, clsBadge,
   clockText, countReactions, assignRanks, tallyVotes, createThumbLoader, bindGate, downloadCSV,
-  voteIds, isClassOnly, SCOPE_LABEL, normCode,
+  voteIds, isClassOnly, SCOPE_LABEL, normCode, CODE_RE, classCode,
 } from "./common.js";
 
 mountDemoBanner("예시 모드예요. 이 기기에만 저장되고, 선생님 계정으로 들어가요.");
@@ -127,7 +127,7 @@ function renderSummary() {
   $("#summaryText").innerHTML =
     `작품 ${fmt(works)}점${hiddenN ? `(숨김 ${hiddenN}점)` : ""}, 댓글 ${fmt(comments.length)}개, 반응 ${fmt(reactions)}개가 모였어요.` +
     (reported ? ` <span class="warn">신고된 댓글 ${reported}개</span>를 확인해 주세요.` : "") +
-    (D.secret && D.secret.entryCode ? "" : ` <span class="warn">학생 입장 코드</span>를 아직 정하지 않았어요. 운영 설정에서 정해 주세요.`);
+    (Object.keys(codeMap()).length ? "" : ` <span class="warn">학생 입장 코드</span>를 아직 정하지 않았어요. 운영 설정에서 정해 주세요.`);
   $("#tabDot").hidden = !reported;
   const voters = Object.values(D.votes).filter((v) => v && Object.keys(v).length).length;
   const people = Math.max(Object.keys({ ...D.users, ...D.members }).length, voters);
@@ -436,31 +436,57 @@ $$('#hideSeg input').forEach((r) => r.addEventListener("change", async () => {
   try { await db.set("settings/reportHideCount", Number(r.value)); toast(`신고 ${r.value}개부터 가려요`); }
   catch (e) { writeError(e); }
 }));
-/* 학생 입장 코드 */
+/* 학생 입장 코드 (반별): secret/codes/{코드} = 반. 코드가 곧 반을 정한다 */
+const codeMap = () => (D.secret && D.secret.codes) || {};
+function codeOfClass() {
+  const out = {};
+  for (const [code, cls] of Object.entries(codeMap())) out[cls] = code;
+  return out;
+}
+$("#codeFill").textContent = `${classCode(1)}~${classCode(CLASS_COUNT)} 형식으로 채우기`;
+$("#codeGrid").innerHTML = Array.from({ length: CLASS_COUNT }, (_, i) => `<label class="code-row">
+  <span class="code-cls">${i + 1}반</span>
+  <input data-cls="${i + 1}" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="코드 없음" aria-label="${i + 1}반 입장 코드">
+  <span class="code-n" id="codeN${i + 1}"></span></label>`).join("");
 function renderEntryCode() {
-  const code = (D.secret && D.secret.entryCode) || "";
-  const n = Object.keys(D.members || {}).length;
-  $("#memberCount").textContent = `입장한 학생 ${fmt(n)}명`;
-  if (!UI.codeDirty) $("#entryCode").value = code;
+  const byCls = codeOfClass();
+  const members = Object.values(D.members || {});
+  $("#memberCount").textContent = `입장한 학생 ${fmt(members.length)}명`;
+  for (let c = 1; c <= CLASS_COUNT; c++) {
+    if (!UI.codeDirty) $(`#codeGrid input[data-cls="${c}"]`).value = byCls[c] || "";
+    $("#codeN" + c).textContent = `${members.filter((m) => Number(m.cls) === c).length}명`;
+  }
+  const missing = Array.from({ length: CLASS_COUNT }, (_, i) => i + 1).filter((c) => !byCls[c]);
   const sub = $("#entryCodeSub");
-  sub.classList.toggle("is-warn", !code);
-  sub.textContent = code
-    ? "학생은 처음 한 번 이 코드와 반, 번호, 이름을 넣고 들어와요. 코드를 바꿔도 이미 들어온 학생은 그대로 들어와요."
-    : "아직 입장 코드가 없어서 학생이 들어올 수 없어요. 코드를 정하고 저장해 주세요.";
+  sub.classList.toggle("is-warn", missing.length === CLASS_COUNT);
+  sub.textContent = missing.length === CLASS_COUNT
+    ? "아직 입장 코드가 없어서 학생이 들어올 수 없어요. 코드를 정하고 저장해 주세요."
+    : "학생은 처음 한 번 우리 반 코드와 번호, 이름을 넣고 들어와요. 코드로 반이 정해지고, 코드를 바꿔도 이미 들어온 학생은 그대로 들어와요."
+      + (missing.length ? ` 코드가 없는 반(${missing.map((c) => c + "반").join(", ")})은 들어올 수 없어요.` : "");
   $("#entryCodeSave").disabled = !UI.codeDirty;
   $("#entryCodeState").textContent = UI.codeDirty ? "저장하지 않은 내용이 있어요" : "";
 }
-$("#entryCode").addEventListener("input", () => { UI.codeDirty = true; renderEntryCode(); });
+$("#codeGrid").addEventListener("input", () => { UI.codeDirty = true; renderEntryCode(); });
+$("#codeFill").addEventListener("click", () => {
+  for (const i of document.querySelectorAll("#codeGrid input")) i.value = classCode(Number(i.dataset.cls));
+  UI.codeDirty = true;
+  renderEntryCode();
+  toast("형식대로 채웠어요. 저장해야 적용돼요");
+});
 $("#entryCodeSave").addEventListener("click", async () => {
-  const code = normCode($("#entryCode").value);
-  // 짧은 숫자 코드는 여러 번 넣어 보면 맞힐 수 있어서 6자 이상, 영문과 숫자를 섞기를 권해요
-  if (code.length < 6 || code.length > 20) return toast("입장 코드는 띄어쓰기 없이 6~20자로 정해 주세요");
+  const map = {};
+  for (const i of document.querySelectorAll("#codeGrid input")) {
+    const code = normCode(i.value), cls = Number(i.dataset.cls);
+    if (!code) continue;
+    if (!CODE_RE.test(code)) { i.focus(); return toast(`${cls}반 코드는 띄어쓰기 없이 영문과 숫자 6~20자로 정해 주세요`); }
+    if (map[code]) { i.focus(); return toast(`${map[code]}반과 ${cls}반의 코드가 같아요. 반마다 다르게 정해 주세요`); }
+    map[code] = cls;
+  }
   try {
-    await db.set("secret/entryCode", code);
+    await db.set("secret/codes", Object.keys(map).length ? map : null);
     UI.codeDirty = false;
-    $("#entryCode").value = code;
     renderEntryCode();
-    toast(`입장 코드를 ${code}(으)로 정했어요`);
+    toast(`입장 코드 ${Object.keys(map).length}개를 저장했어요`);
   } catch (e) { writeError(e); }
 });
 

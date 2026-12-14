@@ -130,6 +130,7 @@ a.brand::after { content: ""; position: absolute; inset: -9px -4px; }
 .gate-note { margin: 0; font-size: var(--fs-small); color: var(--text-muted); }
 .gate-form { --field-h: 48px; display: grid; gap: var(--sp-4); text-align: left; }
 .gate-form button[type="submit"] { margin-top: var(--sp-1); }
+.gate-form .field-row--num { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 .me-chip { font-size: var(--fs-small); color: var(--text-muted); white-space: nowrap; }
 @media (max-width: 479px) { .me-chip { display: none; } }
 .gate-error { margin: 0; min-height: 1.5em; font-size: var(--fs-small); color: var(--critical); }

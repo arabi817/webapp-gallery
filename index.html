@@ -31,21 +31,17 @@
       </div>
       <form class="gate-form" id="joinForm" novalidate>
         <div class="field">
-          <label for="jCode">입장 코드</label>
+          <label for="jCode">우리 반 입장 코드</label>
           <input id="jCode" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="선생님이 알려 준 코드" required>
         </div>
-        <div class="field-row">
-          <div class="field"><label for="jCls">반</label><select id="jCls" required><option value="">반 고르기</option></select></div>
+        <div class="field-row field-row--num">
           <div class="field"><label for="jNum">번호</label><input id="jNum" type="number" inputmode="numeric" min="1" max="40" placeholder="예: 7" required></div>
-        </div>
-        <div class="field">
-          <label for="jName">이름</label>
-          <input id="jName" maxlength="10" autocomplete="name" placeholder="예: 김유락" required>
+          <div class="field"><label for="jName">이름</label><input id="jName" maxlength="10" autocomplete="name" placeholder="예: 김유락" required></div>
         </div>
         <p class="gate-error" data-gate-error role="alert"></p>
         <button type="submit" class="dt-btn dt-btn--primary dt-btn--l dt-btn--block" id="joinBtn">입장하기</button>
       </form>
-      <p class="gate-note" id="gateNote">이 기기로 처음 한 번만 입장하면 다음부터는 바로 들어와요</p>
+      <p class="gate-note" id="gateNote">입장 코드는 반마다 달라요. 처음 한 번만 넣으면 다음부터는 바로 들어와요</p>
     </div>
   </section>
 

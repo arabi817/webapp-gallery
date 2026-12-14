@@ -145,5 +145,9 @@
 @media (max-width: 743px) { #banned { font-size: max(1rem, 16px); } }
 .btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .btn-row .spacer { flex: 1; }
-.entry-code { width: 14rem; max-width: 100%; font-size: var(--fs-body); letter-spacing: 0.04em; }
+.code-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: var(--sp-2) var(--sp-8); }
+.code-row { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 3.5rem; align-items: center; gap: var(--sp-2); }
+.code-row .code-cls { font-weight: var(--fw-semibold); color: var(--text-strong); }
+.code-row input { width: 100%; font-size: var(--fs-body); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.code-row .code-n { font-size: var(--fs-small); color: var(--text-muted); text-align: left; font-variant-numeric: tabular-nums; }
 #entryCodeSub.is-warn { color: var(--critical); font-weight: var(--fw-semibold); }

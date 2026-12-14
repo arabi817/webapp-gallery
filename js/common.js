@@ -1,5 +1,5 @@
 // 세 페이지가 함께 쓰는 도구: 아이콘, 토스트, 확인창, 금지어, 썸네일 압축과 캐시, 순위 계산
-import { isDemo, REACTIONS } from "./config.js";
+import { isDemo, REACTIONS, ENTRY_CODE_PREFIX } from "./config.js";
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -283,8 +283,11 @@ export function createThumbLoader(db) {
   };
 }
 
-/* 입장 코드는 띄어쓰기를 빼고 영문은 대문자로 맞춘다 (관리 화면과 학생 화면이 같은 규칙을 써야 해요) */
+/* 입장 코드는 띄어쓰기를 빼고 영문은 대문자로 맞춘다 (관리 화면과 학생 화면이 같은 규칙을 써야 해요)
+   코드는 영문 대문자와 숫자 6~20자. 데이터베이스 규칙도 같은 모양만 받는다 */
 export const normCode = (s) => String(s || "").replace(/\s+/g, "").toUpperCase();
+export const CODE_RE = /^[A-Z0-9]{6,20}$/;
+export const classCode = (cls) => ENTRY_CODE_PREFIX + String(cls).padStart(2, "0");
 
 /* ---------------- 로그인 문 (선생님용: 관리 화면, TV 화면) ---------------- */
 export function authErrorText(e) {

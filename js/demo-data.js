@@ -1,5 +1,6 @@
 // 데모 모드 예시 데이터: 과학 주제 웹앱 13점, SVG 썸네일, 가짜 반응, 투표, 댓글
-import { DEFAULT_SETTINGS, DEMO_ENTRY_CODE } from "./config.js";
+import { DEFAULT_SETTINGS, CLASS_COUNT } from "./config.js";
+import { classCode } from "./common.js";
 
 const svgUrl = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 
@@ -130,12 +131,12 @@ export function buildDemoData() {
   const H = 3600 * 1000;
   const d = {
     settings: { ...DEFAULT_SETTINGS },
-    secret: { entryCode: DEMO_ENTRY_CODE },
+    secret: { codes: Object.fromEntries(Array.from({ length: CLASS_COUNT }, (_, i) => [classCode(i + 1), i + 1])) },
     members: {}, works: {}, thumbs: {}, reactions: {}, votes: {}, comments: {}, reports: {}, hidden: {},
   };
 
   WORKS.forEach(([uid, cls, num, name, title, desc, art, pal], i) => {
-    d.members[uid] = { code: DEMO_ENTRY_CODE, cls, num, name, joinedAt: now - (i * 5 + 3) * H };
+    d.members[uid] = { code: classCode(cls), cls, num, name, joinedAt: now - (i * 5 + 3) * H };
     d.works[uid] = {
       title, desc, name, cls, num,
       url: `https://gemini.google.com/share/demo${uid}${i}a7`,
@@ -147,7 +148,7 @@ export function buildDemoData() {
   VOTER_NAMES.forEach((name, i) => {
     const uid = "v" + String(i + 1).padStart(2, "0");
     const cls = (i % 10) + 1, num = 20 + i;
-    d.members[uid] = { code: DEMO_ENTRY_CODE, cls, num, name, joinedAt: now - i * H };
+    d.members[uid] = { code: classCode(cls), cls, num, name, joinedAt: now - i * H };
   });
 
   const everyone = [...WORKS.map((w) => w[0]), ...VOTER_NAMES.map((_, i) => "v" + String(i + 1).padStart(2, "0"))];

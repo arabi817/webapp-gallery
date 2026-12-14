@@ -1,17 +1,17 @@
 // 학생 전시관
 import {
-  isDemo, DEMO_ENTRY_CODE, CLASS_COUNT, REACTIONS, COMMENT_MAX, COMMENT_COOLDOWN_SEC,
+  isDemo, CLASS_COUNT, REACTIONS, COMMENT_MAX, COMMENT_COOLDOWN_SEC,
   TITLE_MAX, DESC_MAX, NAME_MAX, NUM_MAX, DEFAULT_SETTINGS,
 } from "./config.js";
 import { createBackend } from "./backend.js";
 import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, wireDialog, parseBannedWords, findBanned,
   workNo, clsBadge, timeAgo, countReactions, compressScreenshot, createThumbLoader,
-  voteIds, toVoteMap, isClassOnly, normCode,
+  voteIds, toVoteMap, isClassOnly, normCode, CODE_RE, classCode,
 } from "./common.js";
 
-mountDemoBanner(`예시 모드예요. Firebase 설정을 넣기 전이라 이 기기에만 저장돼요. 예시 입장 코드: ${DEMO_ENTRY_CODE}`);
-if (isDemo) $("#gateNote").textContent = `예시 입장 코드: ${DEMO_ENTRY_CODE}`;
+mountDemoBanner(`예시 모드예요. Firebase 설정을 넣기 전이라 이 기기에만 저장돼요. 예시 입장 코드: ${classCode(1)}(1반) ~ ${classCode(CLASS_COUNT)}(${CLASS_COUNT}반)`);
+if (isDemo) $("#gateNote").textContent = `예시 입장 코드: ${classCode(1)}(1반) ~ ${classCode(CLASS_COUNT)}(${CLASS_COUNT}반)`;
 $("#searchBox").insertAdjacentHTML("afterbegin", ICON.search);
 
 const backend = await createBackend({ demoRole: "student" });
@@ -33,12 +33,11 @@ const S = {
 sessionStorage.setItem("gallery-seed", S.seed);
 let unsubs = [];
 
-/* ================= 입장: 입장 코드 + 이 기기 전용 익명 계정 =================
-   처음 한 번 입장 코드와 반, 번호, 이름을 넣으면 members/{uid} 가 생기고,
-   다음부터는 그 기기에서 바로 들어온다. 선생님 구글 계정(관리자)은 코드 없이 들어온다. */
+/* ================= 입장: 반별 입장 코드 + 이 기기 전용 익명 계정 =================
+   처음 한 번 우리 반 입장 코드와 번호, 이름을 넣으면 코드로 반을 알아내 members/{uid} 를 만들고,
+   다음부터는 그 기기에서 바로 들어온다. 선생님 구글 계정(관리자)은 코드 없이 들어온다.
+   secret/codes/{코드} = 반 은 코드를 아는 사람만 그 한 칸을 읽을 수 있다(목록은 못 봄). */
 const gate = $("#gate"), appEl = $("#app"), gateErr = $("[data-gate-error]");
-$("#jCls").insertAdjacentHTML("beforeend",
-  Array.from({ length: CLASS_COUNT }, (_, i) => `<option value="${i + 1}">${i + 1}반</option>`).join(""));
 let current = null, joining = false;
 function showGate(msg = "") {
   gate.hidden = false;
@@ -82,7 +81,7 @@ auth.onChange(async (user) => {
 });
 function joinErrorText(e) {
   const code = String((e && (e.code || e.message)) || "");
-  if (code.toUpperCase().includes("PERMISSION")) return "입장 코드가 맞지 않아요. 선생님께 다시 확인해 주세요.";
+  if (code === "WRONG_CODE" || code.toUpperCase().includes("PERMISSION")) return "입장 코드가 맞지 않아요. 선생님이 알려 준 우리 반 코드를 다시 확인해 주세요.";
   if (code.includes("operation-not-allowed") || code.includes("admin-restricted-operation")) return "아직 입장 준비가 안 됐어요. 선생님께 알려 주세요.";
   if (code.includes("network-request-failed")) return "인터넷 연결이 잠깐 끊겼어요. 연결을 확인하고 다시 눌러 주세요.";
   if (code.includes("too-many-requests")) return "너무 여러 번 시도했어요. 1분 뒤에 다시 해 주세요.";
@@ -91,12 +90,11 @@ function joinErrorText(e) {
 $("#joinForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const code = normCode($("#jCode").value);
-  const cls = Number($("#jCls").value);
   const num = Number($("#jNum").value);
   const name = $("#jName").value.trim();
   const bad =
     !code ? ["#jCode", "입장 코드를 넣어 주세요."]
-    : !cls ? ["#jCls", "반을 골라 주세요."]
+    : !CODE_RE.test(code) ? ["#jCode", "입장 코드는 영문과 숫자로 된 6~20자예요. 다시 확인해 주세요."]
     : !Number.isInteger(num) || num < 1 || num > NUM_MAX ? ["#jNum", `번호는 1부터 ${NUM_MAX} 사이로 넣어 주세요.`]
     : !name ? ["#jName", "이름을 넣어 주세요."]
     : name.length > NAME_MAX ? ["#jName", `이름은 ${NAME_MAX}자까지 넣을 수 있어요.`]
@@ -110,10 +108,13 @@ $("#joinForm").addEventListener("submit", async (e) => {
   joining = true;
   try {
     const user = auth.current || await auth.signInAnon();
+    const cls = Number(await db.get("secret/codes/" + code)) || 0; // 코드로 반을 알아낸다
+    if (!cls) throw Object.assign(new Error("WRONG_CODE"), { code: "WRONG_CODE" });
     const member = { code, cls, num, name, joinedAt: db.TS };
     await db.set("members/" + user.uid, member);
     joining = false;
     enter(user, { ...member, joinedAt: Date.now() });
+    toast(`${cls}반 ${num}번 ${name} 학생, 환영해요`);
   } catch (err) {
     console.error(err);
     showGate(joinErrorText(err));

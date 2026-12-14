@@ -113,7 +113,7 @@ async function createFirebaseBackend() {
 /* ------------------------------------------------------------------ */
 /*  데모: localStorage에 나무 모양 데이터를 두고 세 페이지가 함께 쓴다   */
 /* ------------------------------------------------------------------ */
-const DEMO_KEY = "yurak-gallery-demo-v3";
+const DEMO_KEY = "yurak-gallery-demo-v4";
 const DEMO_LOGIN_KEY = "yurak-gallery-demo-login-";
 
 async function createDemoBackend(role) {
@@ -199,10 +199,11 @@ async function createDemoBackend(role) {
     const k = split(path);
     const s = getAt("settings") || {};
     if (k[0] === "secret") throw permission();
-    // 입장: 내 칸에, 지금 입장 코드와 같은 코드를 적어야 들어올 수 있다
+    // 입장: 내 칸에, 선생님이 정한 반 코드와 그 코드의 반을 적어야 들어올 수 있다
     if (k[0] === "members") {
-      const code = getAt("secret/entryCode");
-      if (k[1] !== user.uid || k.length !== 2 || !val || !code || val.code !== code) throw permission();
+      const ok = k[1] === user.uid && k.length === 2 && val && typeof val.code === "string"
+        && /^[A-Z0-9]{6,20}$/.test(val.code) && getAt("secret/codes/" + val.code) === val.cls;
+      if (!ok) throw permission();
       return;
     }
     if (!getAt("members/" + user.uid)) throw permission();

@@ -105,12 +105,15 @@
       <!-- 운영 설정 -->
       <section class="panel" id="p-settings" role="tabpanel" hidden>
         <div class="settings">
-          <h2 class="group-title">학생 입장 코드</h2>
+          <h2 class="group-title">학생 입장 코드 (반별)</h2>
           <div class="card card-pad">
-            <label class="row-title" for="entryCode">입장 코드 <span class="row-sub num" id="memberCount"></span></label>
-            <p class="row-sub" id="entryCodeSub">학생은 처음 한 번 이 코드와 반, 번호, 이름을 넣고 들어와요. 코드를 바꿔도 이미 들어온 학생은 그대로 들어와요.</p>
+            <div class="row-line">
+              <div><p class="row-title">반마다 입장 코드를 정해요 <span class="row-sub num" id="memberCount"></span></p>
+                <p class="row-sub" id="entryCodeSub"></p></div>
+              <button type="button" class="dt-btn dt-btn--weak dt-btn--s" id="codeFill"></button>
+            </div>
+            <div class="code-grid" id="codeGrid"></div>
             <div class="btn-row">
-              <input id="entryCode" class="entry-code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6~20자, 예: YURAK26">
               <span class="spacer"></span>
               <span class="row-sub" id="entryCodeState"></span>
               <button type="button" class="dt-btn dt-btn--primary dt-btn--s" id="entryCodeSave" disabled>코드 저장하기</button>
