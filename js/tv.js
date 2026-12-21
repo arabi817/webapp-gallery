@@ -3,7 +3,7 @@ import { isDemo, CLASS_COUNT, REACTIONS } from "./config.js";
 import { createBackend } from "./backend.js";
 import {
   $, $$, esc, fmt, ICON, mountDemoBanner, workNo, clsBadge, countReactions, assignRanks, tallyVotes, isClassOnly,
-  createThumbLoader, bindGate,
+  createThumbLoader, bindGate, isAnon, artistName, artistLine, workBadge,
 } from "./common.js";
 
 mountDemoBanner("예시 모드예요. 이 기기에만 저장되고, 선생님 계정으로 들어가요.");
@@ -56,7 +56,7 @@ function slides() {
   return Object.entries(D.works || {})
     .map(([id, w]) => ({ id, ...w }))
     .filter((w) => !D.hidden[w.id] && (!T.cls || w.cls === T.cls) && (!isClassOnly(w) || w.cls === T.cls))
-    .sort((a, b) => a.cls - b.cls || a.num - b.num);
+    .sort((a, b) => isAnon(a) - isAnon(b) || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
 }
 function currentIndex(list) {
   const i = list.findIndex((w) => w.id === T.id);
@@ -94,16 +94,16 @@ function renderSlide(animate) {
   T.id = w.id;
   $("#slideCount").textContent = `${i + 1} / ${list.length}`;
   const r = countReactions(D.reactions[w.id]);
-  const sig = JSON.stringify([w.id, w.title, w.name, w.desc, w.cls, w.num, w.updatedAt, r]);
+  const sig = JSON.stringify([w.id, w.title, w.name, w.desc, w.cls, w.num, w.updatedAt, r, !!w.anon]);
   if (sig === shownSig) return;
   const changedWork = !shownSig || JSON.parse(shownSig)[0] !== w.id || JSON.parse(shownSig)[6] !== w.updatedAt;
   shownSig = sig;
 
   const paint = () => {
     $("#slideLabel").innerHTML = `<div>
-        <div class="label-top">${clsBadge(w.cls)}<span class="work-no">${workNo(w)}</span></div>
+        <div class="label-top">${workBadge(w)}<span class="work-no">${workNo(w, w.id, D.works)}</span></div>
         <h1 class="slide-title">${esc(w.title)}</h1>
-        <p class="slide-artist">2학년 ${w.cls}반 ${w.num}번 ${esc(w.name)}</p>
+        <p class="slide-artist">${esc(artistLine(w))}</p>
         ${w.desc ? `<p class="slide-desc">${esc(w.desc)}</p>` : ""}
       </div>
       <div class="slide-react">
@@ -222,7 +222,7 @@ function renderBoard() {
     .filter(([id, w]) => !D.hidden[id] && (!isClassOnly(w) || w.cls === T.cls))
     .map(([id, w]) => ({ id, ...w, votes: tally[id] || 0, react: countReactions(D.reactions[id]).total }));
   if (T.cls) rows = rows.filter((r) => r.cls === T.cls);
-  rows = rows.filter((r) => r.votes > 0).sort((a, b) => b.votes - a.votes || b.react - a.react || a.cls - b.cls || a.num - b.num);
+  rows = rows.filter((r) => r.votes > 0).sort((a, b) => b.votes - a.votes || b.react - a.react || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
   assignRanks(rows, "votes");
   rows = rows.filter((r) => r.rank <= 10).slice(0, 10);
   if (!rows.length) {
@@ -232,7 +232,7 @@ function renderBoard() {
   const max = rows[0].votes || 1;
   ol.innerHTML = rows.map((r) => `<li class="rank-item ${r.rank <= 3 ? "top" : ""}">
       <span class="medal ${r.rank <= 3 ? "r" + r.rank : ""}" aria-label="${r.rank}위${r.tied ? " 공동" : ""}">${r.rank}</span>
-      <span class="rank-name">${esc(r.title)}<small>${r.cls}반 ${esc(r.name)}</small></span>
+      <span class="rank-name">${esc(r.title)}<small>${isAnon(r) ? esc(artistName(r)) : `${r.cls}반 ${esc(r.name)}`}</small></span>
       <span class="rank-votes">${r.votes}<small>표</small></span>
       <span class="rank-bar"><i style="width:${Math.max(4, Math.round((r.votes / max) * 100))}%"></i></span>
     </li>`).join("");

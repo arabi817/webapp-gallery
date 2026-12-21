@@ -186,6 +186,17 @@ export function buildDemoData() {
       (d.comments[w] ??= {})[id] = { uid: author, text: COMMENTS[Math.floor(r() * COMMENTS.length)], ts: now - Math.floor(r() * 40) * H - j * 60000 };
     }
   }
+  // 익명으로 올린 예시 작품 1개 (3반 신하윤). 작품 데이터에는 이름이 없고, 선생님만 보는 칸에 따로 있다
+  const anonId = "wAnonDemoExample00001";
+  d.works[anonId] = {
+    title: "산과 염기 색깔 마법", desc: "용액을 골라 지시약을 떨어뜨리면 색이 바뀌어요. 어떤 용액이 산성인지 맞혀 보세요.",
+    url: "https://gemini.google.com/share/demoanon01", scope: "all", anon: true, updatedAt: now - 2 * H,
+  };
+  d.thumbs[anonId] = appShot({ bg: "#fff6e9", bar: "#ffe9c7", ink: "#5b3a00", btn: "#e07a2f", btnInk: "#ffffff", title: "산과 염기 색깔 마법", art: ART.water });
+  d.owners = { [anonId]: "v03" };
+  d.authors = { [anonId]: { cls: 3, num: 22, name: "신하윤" } };
+  d.mine = { v03: { 1: anonId } };
+  (d.reactions[anonId] = {}).like = { v01: true, s05: true, v08: true };
   // 신고가 많아 가려진 댓글 1개
   d.comments.s02 ??= {};
   d.comments.s02.c900 = { uid: "v07", text: "이거 완전 별로임 ㅋㅋ 누가 봐도 대충 함", ts: now - 3 * H };

@@ -131,12 +131,41 @@ export function findBanned(text, list) {
 }
 
 /* ---------------- 반 색, 작품 번호, 시간 ---------------- */
-// 작품 번호: 반·번호 네 자리, 둘째 작품부터 뒤에 -2, -3 (id 는 w.id 나 둘째 인자로)
-export const workNo = (w, id = w.id) => {
-  const slot = String(id || "").split("_")[1];
-  return `No. ${String(w.cls).padStart(2, "0")}${String(w.num).padStart(2, "0")}${slot ? "-" + slot : ""}`;
+/* 익명 작품: 작품 데이터(works)에는 반·번호·이름을 넣지 않고 anon: true 만 둔다.
+   누가 만들었는지는 선생님만 읽을 수 있는 authors/{작품id}, owners/{작품id} 에 따로 둔다. */
+export const ANON_ARTIST = "익명의 작가";
+export const isAnon = (w) => !!w && w.anon === true;
+export const artistName = (w) => (isAnon(w) ? ANON_ARTIST : String((w && w.name) || ""));
+export const artistLine = (w) => (isAnon(w) ? ANON_ARTIST : `2학년 ${w.cls}반 ${w.num}번 ${w.name}`);
+
+// 작품 번호: 반·번호 네 자리. 같은 학생의 작품이 여럿이면 둘째부터 -2, -3.
+// 익명 작품은 무작위 작품 id 앞 네 글자로 "No. 익명-K7Q2" (누구 것인지 드러나지 않음)
+const noCache = new WeakMap();
+function noSuffixes(works) {
+  let m = noCache.get(works);
+  if (m) return m;
+  m = {};
+  const groups = {};
+  for (const [id, w] of Object.entries(works || {})) {
+    if (!w || isAnon(w)) continue;
+    (groups[`${w.cls}-${w.num}`] ??= []).push(id);
+  }
+  const order = (id) => (isLegacyWorkId(id) ? Number(String(id).split("_")[1]) || 1 : 10);
+  for (const ids of Object.values(groups)) {
+    ids.sort((a, b) => order(a) - order(b) || (a < b ? -1 : a > b ? 1 : 0));
+    ids.forEach((id, i) => (m[id] = i ? "-" + (i + 1) : ""));
+  }
+  noCache.set(works, m);
+  return m;
+}
+export const workNo = (w, id = w.id, works = null) => {
+  if (isAnon(w)) return `No. 익명-${String(id || "").slice(1, 5).toUpperCase()}`;
+  const legacySlot = isLegacyWorkId(id) ? String(id || "").split("_")[1] : "";
+  const sfx = works ? noSuffixes(works)[id] ?? "" : legacySlot ? "-" + legacySlot : "";
+  return `No. ${String(w.cls).padStart(2, "0")}${String(w.num).padStart(2, "0")}${sfx}`;
 };
 export const clsBadge = (cls, extra = "") => `<span class="cls-badge cls-${cls} ${extra}">${cls}반</span>`;
+export const workBadge = (w, extra = "") => (isAnon(w) ? `<span class="cls-badge cls-anon ${extra}">익명</span>` : clsBadge(w.cls, extra));
 export function timeAgo(ts) {
   if (!ts) return "";
   const s = Math.max(0, (Date.now() - ts) / 1000);
@@ -184,9 +213,21 @@ export function tallyVotes(votes, works) {
   for (const v of Object.values(votes || {})) for (const w of voteIds(v)) if (works[w]) t[w] = (t[w] || 0) + 1;
   return t;
 }
-/* 작품 자리: 첫 작품은 계정 id 그대로, 둘째부터 "계정id_2", "계정id_3" (예전 작품은 그대로 첫 자리) */
+/* 작품 id
+   - 새 작품: "w" + 무작위 20글자. 계정 id 와 이어지지 않아서, 데이터를 직접 읽어도 누구 작품인지 알 수 없다.
+     내 작품 목록은 나만 읽는 mine/{계정id}/{1~3}, 주인 기록은 선생님만 읽는 owners/{작품id} 에 둔다.
+   - 예전 작품: 계정 id 그대로, 둘째부터 "계정id_2", "계정id_3" (이미 올린 작품은 그대로 둔다) */
+export const WORK_ID_RE = /^w[A-Za-z0-9]{20}$/;
+export function newWorkId() {
+  const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  return "w" + Array.from(bytes, (b) => abc[b % abc.length]).join("");
+}
+export const isLegacyWorkId = (id) => !WORK_ID_RE.test(String(id || ""));
 export const slotIds = (uid) => Array.from({ length: WORKS_PER_STUDENT }, (_, i) => (i ? `${uid}_${i + 1}` : String(uid)));
-export const ownerOf = (wid) => String(wid || "").split("_")[0];
+export const SLOT_KEYS = Array.from({ length: WORKS_PER_STUDENT }, (_, i) => String(i + 1));
+// 예전 작품 id 에서만 주인을 알 수 있다. 새 작품은 owners 를 봐야 한다(선생님만)
+export const ownerOf = (wid) => (isLegacyWorkId(wid) ? String(wid || "").split("_")[0] : "");
 /* 공개 범위: scope 가 "class" 면 같은 반 학생과 선생님만 본다. 값이 없으면 전학년 */
 export const isClassOnly = (w) => !!w && w.scope === "class";
 export const SCOPE_LABEL = { class: "우리반만", all: "전학년" };

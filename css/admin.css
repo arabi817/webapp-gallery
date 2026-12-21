@@ -92,7 +92,8 @@
   .w-stats { grid-column: 2; display: flex; gap: var(--sp-3); text-align: left; }
 }
 .w-stats b { color: var(--text-strong); font-weight: var(--fw-semibold); }
-.tag--hidden, .tag--scope { margin-left: var(--sp-1); }
+.tag--hidden, .tag--scope, .tag--anon { margin-left: var(--sp-1); }
+.tag--anon { background: var(--accent-weak); color: var(--accent-text); }
 
 .detail-card { border-radius: var(--r-card); background: var(--surface); padding: var(--sp-5); display: grid; gap: var(--sp-4); }
 .detail-card .frame { border-radius: 10px; }

@@ -8,6 +8,7 @@ import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, wireDialog, parseBannedWords, findBanned,
   workNo, clsBadge, timeAgo, countReactions, compressScreenshot, createThumbLoader,
   voteIds, toVoteMap, isClassOnly, normCode, CODE_RE, classCode, cleanUrl, slotIds, ownerOf,
+  newWorkId, isLegacyWorkId, SLOT_KEYS, isAnon, artistName, artistLine, workBadge,
 } from "./common.js";
 
 mountDemoBanner(`예시 모드예요. Firebase 설정을 넣기 전이라 이 기기에만 저장돼요. 예시 입장 코드: ${classCode(1)}(1반) ~ ${classCode(CLASS_COUNT)}(${CLASS_COUNT}반)`);
@@ -24,6 +25,7 @@ const S = {
   settings: { ...DEFAULT_SETTINGS },
   banned: parseBannedWords(DEFAULT_SETTINGS.bannedWords),
   works: null, hidden: {}, reactions: {}, comments: {}, myVotes: {}, reports: {},
+  mine: {}, // 내 새 작품 자리: { "1": 작품id, ... } (나만 읽을 수 있음)
   cls: Number(sessionStorage.getItem("gallery-cls") || 0),
   sort: sessionStorage.getItem("gallery-sort") || "new",
   query: "",
@@ -145,6 +147,7 @@ function start(user) {
     db.listen("reactions", (v) => { S.reactions = v || {}; sched(); }, onErr),
     db.listen("comments", (v) => { S.comments = v || {}; sched(); }, onErr),
     db.listen("votes/" + user.uid, (v) => { S.myVotes = v || {}; sched(); }, onErr),
+    db.listen("mine/" + user.uid, (v) => { S.mine = v || {}; sched(); }, onErr),
   ];
 }
 function stop() {
@@ -154,6 +157,7 @@ function stop() {
   $("#upload").open && $("#upload").close();
   S.user = null;
   S.works = null;
+  S.mine = {};
   cardEls.clear();
   $("#grid").innerHTML = "";
 }
@@ -200,17 +204,19 @@ function scheduleRender() {
 
 /* ================= 도우미 ================= */
 const uid = () => S.user && S.user.uid;
-// 내 작품들 (1명당 WORKS_PER_STUDENT 개까지, 자리 순서대로)
-const isMine = (id) => !!uid() && ownerOf(id) === uid();
-const myWorks = () => (S.works ? slotIds(uid()).filter((id) => S.works[id]).map((id) => ({ id, ...S.works[id] })) : []);
+// 내 작품들 (1명당 WORKS_PER_STUDENT 개까지): 예전 방식 작품(계정 id) + 새 작품(mine 자리)
+const myIds = () => {
+  if (!uid() || !S.works) return [];
+  const ids = [...slotIds(uid()), ...SLOT_KEYS.map((k) => S.mine[k])];
+  return [...new Set(ids)].filter((id) => id && S.works[id]);
+};
+const isMine = (id) => !!uid() && !!id && (myIds().includes(id) || (isLegacyWorkId(id) && ownerOf(id) === uid()));
+const myWorks = () => myIds().map((id) => ({ id, ...S.works[id] }));
 const myWork = () => myWorks()[0] || null;
-// 새 작품 자리: 빈 자리 중 예전 스티커·댓글이 안 남은 자리를 먼저 쓴다
-function freeSlot() {
-  if (!S.works) return null;
-  const free = slotIds(uid()).filter((id) => !S.works[id]);
-  const clean = free.find((id) => !countReactions(S.reactions[id]).total && !commentCount(id));
-  return clean || free[0] || null;
-}
+// 새 작품을 둘 빈 자리 번호(1~3). 작품 id 는 늘 새로 뽑아서 예전 스티커·댓글이 붙지 않는다
+// 자리 k 는 예전 방식 작품 k 번(계정 id, _2, _3)과 같은 자리라서, 둘 중 하나만 쓸 수 있다 (규칙도 같다)
+const openSlot = () => SLOT_KEYS.find((k, i) => (!S.mine[k] || !S.works[S.mine[k]]) && !S.works[slotIds(uid())[i]]) || null;
+const freeSlot = () => (S.works && myWorks().length < WORKS_PER_STUDENT ? openSlot() : null);
 const validVotes = () => voteIds(S.myVotes).filter((w) => S.works && S.works[w]);
 // 우리반만 작품은 같은 반 학생에게만 보인다. 반은 내 작품의 반, 없으면 입장할 때 고른 반 (선생님은 관리 화면에서 모두 봐요)
 const myCls = () => (myWork() && Number(myWork().cls)) || (S.member && Number(S.member.cls)) || 0;
@@ -233,9 +239,10 @@ function listWorks() {
   let list = allWorks();
   if (S.cls) list = list.filter((w) => w.cls === S.cls);
   const q = S.query.trim().toLowerCase();
-  if (q) list = list.filter((w) => [w.title, w.name, w.desc, `${w.cls}반`].some((x) => String(x || "").toLowerCase().includes(q)));
+  if (q) list = list.filter((w) => [w.title, artistName(w), w.desc, w.cls ? `${w.cls}반` : ""].some((x) => String(x || "").toLowerCase().includes(q)));
   const react = (w) => countReactions(S.reactions[w.id]).total;
-  const byNum = (a, b) => a.cls - b.cls || a.num - b.num;
+  // 번호순: 익명 작품은 맨 뒤
+  const byNum = (a, b) => isAnon(a) - isAnon(b) || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99);
   if (S.sort === "new") list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   if (S.sort === "popular") list.sort((a, b) => react(b) - react(a) || commentCount(b.id) - commentCount(a.id) || byNum(a, b));
   if (S.sort === "random") list.sort((a, b) => hashRand(a.id) - hashRand(b.id));
@@ -340,13 +347,13 @@ function emptyHTML() {
     ${canUpload ? `<button type="button" class="dt-btn dt-btn--brand-weak" data-act="upload">내 작품 올리기</button>` : ""}</li>`;
 }
 
-function cardLabel(w, c, voted, mine) {
-  return `<div class="label-top">${clsBadge(w.cls)}<span class="work-no">${workNo(w)}</span>
+function cardLabel(w, c, voted, mine, no) {
+  return `<div class="label-top">${workBadge(w)}<span class="work-no">${no}</span>
       ${isClassOnly(w) ? `<span class="tag tag--scope">${ICON.lock}우리반만</span>` : ""}
       ${mine ? `<span class="tag tag--mine">내 작품</span>` : ""}
       ${S.hidden[w.id] ? `<span class="tag tag--hidden">선생님이 가린 작품</span>` : ""}</div>
     <h3 class="work-title">${esc(w.title)}</h3>
-    <p class="work-artist">${esc(w.name)}</p>
+    <p class="work-artist">${esc(artistName(w))}</p>
     <p class="work-meta"><span>${ICON.heart}<span class="sr-only">반응</span>${fmt(c.total)}</span><span>${ICON.comment}<span class="sr-only">댓글</span>${fmt(commentCount(w.id))}</span></p>`;
 }
 
@@ -386,10 +393,12 @@ function renderGrid() {
       entry = { el, sig: "", ver: "" };
       cardEls.set(w.id, entry);
     }
-    const sig = JSON.stringify([w.title, w.name, w.cls, w.num, w.scope, c.total, commentCount(w.id), mine, !!S.hidden[w.id]]);
+    const no = workNo(w, w.id, S.works);
+    const sig = JSON.stringify([w.title, w.name, w.cls, w.num, w.scope, !!w.anon, no, c.total, commentCount(w.id), mine, !!S.hidden[w.id]]);
     if (entry.sig !== sig) {
-      $(".label", entry.el).innerHTML = cardLabel(w, c, voted, mine);
-      $(".work-open", entry.el).setAttribute("aria-label", `${w.cls}반 ${w.name}, ${w.title}${isClassOnly(w) ? ", 우리반만 보는 작품" : ""}, 반응 ${c.total}개, 댓글 ${commentCount(w.id)}개`);
+      $(".label", entry.el).innerHTML = cardLabel(w, c, voted, mine, no);
+      const who = isAnon(w) ? artistName(w) : `${w.cls}반 ${w.name}`;
+      $(".work-open", entry.el).setAttribute("aria-label", `${who}, ${w.title}${isClassOnly(w) ? ", 우리반만 보는 작품" : ""}${mine ? ", 내 작품" : ""}, 반응 ${c.total}개, 댓글 ${commentCount(w.id)}개`);
       entry.el.classList.toggle("is-mine", mine);
       entry.sig = sig;
     }
@@ -441,7 +450,7 @@ function openDetail(id) {
   const safeUrl = /^https:\/\//i.test(url) ? url : "";
   detail.innerHTML = `
     <div class="sheet-head">
-      ${clsBadge(w.cls)}<span class="work-no">${workNo(w, id)}</span>
+      ${workBadge(w)}<span class="work-no">${workNo(w, id, S.works)}</span>
       <button type="button" class="icon-btn" data-close aria-label="닫기">${ICON.close}</button>
     </div>
     <div class="sheet-body">
@@ -450,7 +459,8 @@ function openDetail(id) {
           <div class="frame frame--lg"><div class="thumb" data-uid="${esc(id)}" data-ver="${esc(w.updatedAt || 0)}"><img alt="${esc(w.title)} 화면"><span class="ph">${ICON.image}썸네일이 없어요</span></div></div>
           <div class="detail-label">
             <h2 class="detail-title" id="dTitle">${esc(w.title)}</h2>
-            <p class="detail-artist">2학년 ${w.cls}반 ${w.num}번 ${esc(w.name)}</p>
+            <p class="detail-artist">${esc(artistLine(w))}</p>
+            ${isAnon(w) && isMine(id) ? `<p class="detail-scope">${ICON.lock}익명으로 올린 내 작품이에요. 누가 만들었는지는 선생님만 알아요</p>` : ""}
             ${isClassOnly(w) ? `<p class="detail-scope">${ICON.lock}${w.cls}반 친구들과 선생님만 볼 수 있는 작품이에요</p>` : ""}
             ${w.desc ? `<p class="detail-desc">${esc(w.desc)}</p>` : ""}
           </div>
@@ -709,20 +719,30 @@ function pointToMyWorks() {
   }, 250);
 }
 
-// id 를 주면 그 작품 고치기, 안 주면 빈 자리에 새 작품 올리기
-function openUpload(editId) {
-  if (!S.works) return;
+// id 를 주면 그 작품 고치기, 안 주면 빈 자리에 새 작품 올리기 (새 작품 id 는 무작위)
+let opening = false;
+async function openUpload(editId) {
+  if (!S.works || upload.open || opening) return;
   if (!S.settings.submitOpen) return toast("지금은 작품을 올리거나 고칠 수 없어요");
   const editing = editId && isMine(editId) && S.works[editId] ? editId : null;
-  const id = editing || freeSlot();
-  if (!id) return pointToMyWorks();
+  const slot = editing ? null : freeSlot();
+  if (!editing && !slot) return pointToMyWorks();
+  const id = editing || newWorkId();
   const mine = editing ? S.works[editing] : null;
+  // 익명 작품의 반·번호·이름은 작품 데이터에 없고, 나만 읽는 authors 에 있다
+  let who = null;
+  if (mine && isAnon(mine)) {
+    opening = true;
+    try { who = await db.get("authors/" + editing); } catch (e) { console.error(e); }
+    finally { opening = false; }
+    if (upload.open) return;
+  }
   const count = myWorks().length;
-  up = { id, dirty: false, thumb: null, hasOldThumb: !!mine };
+  up = { id, slot, isNew: !editing, legacy: !!editing && isLegacyWorkId(editing), dirty: false, thumb: null, hasOldThumb: !!mine };
   const m = S.member || {};
-  const first = myWork();
+  const first = myWorks().find((w) => !isAnon(w));
   const base = first || { cls: m.cls || "", num: m.num || "", name: (m.name || "").slice(0, NAME_MAX) };
-  const v = mine || { cls: base.cls, num: base.num, name: base.name, title: "", desc: "", url: "" };
+  const v = mine ? { ...base, ...mine, ...(who || {}) } : { cls: base.cls, num: base.num, name: base.name, title: "", desc: "", url: "" };
   const scope = v.scope === "class" ? "class" : "all";
   upload.innerHTML = `
     <div class="sheet-head"><h2 id="uTitle">${mine ? "내 작품 고치기" : count ? "작품 하나 더 올리기" : "내 작품 올리기"}</h2>
@@ -739,6 +759,11 @@ function openUpload(editId) {
       </div>
       <div class="field" data-f="name"><label for="fName">이름</label>
         <input id="fName" maxlength="${NAME_MAX}" value="${esc(v.name)}" autocomplete="name" required><p class="field-msg is-error"></p></div>
+      <div class="field" data-f="anon">
+        <label class="check-row"><input type="checkbox" id="fAnon" ${isAnon(mine) ? "checked" : ""} aria-describedby="anonNote">
+          <span><strong>반·번호·이름 숨기기 (익명으로 올리기)</strong>
+          <span>친구들에게는 '익명의 작가'로 보여요. 누가 만들었는지는 선생님만 알 수 있어요.</span></span></label>
+        <p class="field-msg is-warn" id="anonNote"></p></div>
       <div class="field" data-f="title"><label for="fTitle">작품 제목</label>
         <input id="fTitle" maxlength="${TITLE_MAX}" value="${esc(v.title)}" placeholder="예: 화산 폭발 시뮬레이터" required>
         <p class="field-help"><span class="field-msg is-error"></span><span class="counter" data-count="${TITLE_MAX}"></span></p></div>
@@ -788,10 +813,23 @@ function openUpload(editId) {
   const scopeHint = () => {
     const c = Number($("#fCls").value);
     const who = c ? c + "반" : "같은 반";
-    $("#scopeClassHint").textContent = `${who} 친구들과 선생님만 봐요. 스티커, 댓글, 투표도 ${who} 친구들만 할 수 있어요`;
+    const anon = $("#fAnon").checked;
+    // 익명 작품은 반이 드러나지 않게 전학년에만 건다 (우리반만은 반을 저장해야 해서)
+    const classRadio = $('input[name="fScope"][value="class"]', upload);
+    classRadio.disabled = anon;
+    classRadio.closest(".choice").classList.toggle("is-disabled", anon);
+    if (anon && classRadio.checked) $('input[name="fScope"][value="all"]', upload).checked = true;
+    $("#scopeClassHint").textContent = anon
+      ? "익명 작품은 반이 드러나지 않게 전학년에만 걸 수 있어요"
+      : `${who} 친구들과 선생님만 봐요. 스티커, 댓글, 투표도 ${who} 친구들만 할 수 있어요`;
+    $("#anonNote").textContent = !anon ? ""
+      : "제목·소개·스크린샷·웹앱 화면이나 링크 주소에 이름(별명)이 있으면 누군지 알 수 있어요."
+        + (mine && !isAnon(mine) ? " 이름을 밝히고 올렸던 작품이라 그사이 본 친구는 알 수도 있어요." : "")
+        + (up.legacy && !isAnon(mine) ? " 예전 방식으로 올린 작품이라 익명으로 바꾸면 지금까지 받은 스티커, 댓글, 투표는 없어져요." : "");
   };
   scopeHint();
   $("#fCls").addEventListener("change", scopeHint);
+  $("#fAnon").addEventListener("change", scopeHint);
   const counters = () => $$("[data-count]", form).forEach((c) => {
     const inp = c.closest(".field").querySelector("input, textarea");
     c.textContent = `${inp.value.length}/${c.dataset.count}`;
@@ -801,7 +839,7 @@ function openUpload(editId) {
     up.dirty = true;
     counters();
     const f = e.target.closest(".field");
-    if (f && f.dataset.f !== "url") setMsg(f.dataset.f, "");
+    if (f && f.dataset.f !== "url" && f.dataset.f !== "anon") setMsg(f.dataset.f, "");
   });
   $("#fUrl").addEventListener("blur", () => {
     const val = cleanUrl($("#fUrl").value);
@@ -878,16 +916,44 @@ async function saveWork() {
   const btn = $("#uSave");
   btn.disabled = true;
   btn.setAttribute("aria-busy", "true");
-  const wid = up.id;
-  const isNew = !S.works[wid];
+  // 익명이면 친구들이 읽는 작품 데이터에 반·번호·이름을 넣지 않는다 (익명 작품은 전학년 공개만)
+  const anon = $("#fAnon").checked;
+  if (anon) data.scope = "all";
+  const ident = { cls: data.cls, num: data.num, name: data.name };
+  const pub = {
+    title: data.title, desc: data.desc, url: data.url, scope: data.scope, updatedAt: db.TS,
+    ...(anon ? { anon: true } : ident),
+  };
+  let wid = up.id;
+  const isNew = up.isNew;
   try {
-    const updates = { ["works/" + wid]: { ...data, updatedAt: db.TS } };
-    if (up.thumb) updates["thumbs/" + wid] = up.thumb;
+    const updates = {};
+    if (up.legacy && anon) {
+      // 예전 방식 작품(계정 id)을 익명으로 바꾸면 새 무작위 id 로 옮긴다. 계정 id 로는 누구인지 이어 맞출 수 있어서
+      const k = String(slotIds(uid()).indexOf(wid) + 1); // 옮기는 예전 작품의 자리를 그대로 쓴다
+      if (k === "0") throw new Error("NO_SLOT");
+      const nid = newWorkId();
+      const oldThumb = up.thumb || (await db.get("thumbs/" + wid));
+      Object.assign(updates, {
+        ["owners/" + nid]: uid(), [`mine/${uid()}/${k}`]: nid, ["works/" + nid]: pub, ["authors/" + nid]: ident,
+        ["works/" + wid]: null, ["thumbs/" + wid]: null,
+      });
+      if (oldThumb) updates["thumbs/" + nid] = oldThumb;
+      wid = nid;
+    } else if (up.legacy) {
+      updates["works/" + wid] = pub;
+      if (up.thumb) updates["thumbs/" + wid] = up.thumb;
+    } else {
+      if (isNew) Object.assign(updates, { ["owners/" + wid]: uid(), [`mine/${uid()}/${up.slot}`]: wid });
+      updates["works/" + wid] = pub;
+      updates["authors/" + wid] = ident;
+      if (up.thumb) updates["thumbs/" + wid] = up.thumb;
+    }
     await db.update(updates);
     up.dirty = false;
     upload.close();
-    const who = data.scope === "class" ? ` ${data.cls}반 친구들에게만 보여요` : "";
-    toast((isNew ? "작품을 전시했어요." : "고친 내용을 저장했어요.") + who);
+    const who = data.scope === "class" ? ` ${data.cls}반 친구들에게만 보여요.` : "";
+    toast((isNew ? "작품을 전시했어요." : "고친 내용을 저장했어요.") + (anon ? " 친구들에게는 '익명의 작가'로 보여요." : "") + who);
     S.cls = 0; S.query = ""; $("#search").value = "";
     sessionStorage.setItem("gallery-cls", "0");
     renderChrome();
@@ -919,7 +985,13 @@ function askRemove() {
   $("#rmYes").addEventListener("click", async () => {
     $("#rmYes").disabled = true;
     try {
-      await db.update({ ["works/" + up.id]: null, ["thumbs/" + up.id]: null });
+      const upd = { ["works/" + up.id]: null, ["thumbs/" + up.id]: null };
+      if (!up.legacy) {
+        upd["authors/" + up.id] = null;
+        upd["owners/" + up.id] = null;
+        for (const k of SLOT_KEYS) if (S.mine[k] === up.id) upd[`mine/${uid()}/${k}`] = null;
+      }
+      await db.update(upd);
       up.dirty = false;
       upload.close();
       toast("작품을 내렸어요");

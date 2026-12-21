@@ -3,7 +3,7 @@
 import {
   firebaseConfig, isDemo, adminEmails, SCHOOL_DOMAIN, FIREBASE_VERSION,
 } from "./config.js";
-import { slotIds, ownerOf } from "./common.js";
+import { slotIds, ownerOf, WORK_ID_RE, SLOT_KEYS } from "./common.js";
 
 export const TS = { ".sv": "timestamp" };
 
@@ -114,7 +114,7 @@ async function createFirebaseBackend() {
 /* ------------------------------------------------------------------ */
 /*  데모: localStorage에 나무 모양 데이터를 두고 세 페이지가 함께 쓴다   */
 /* ------------------------------------------------------------------ */
-const DEMO_KEY = "yurak-gallery-demo-v4";
+const DEMO_KEY = "yurak-gallery-demo-v5";
 const DEMO_LOGIN_KEY = "yurak-gallery-demo-login-";
 
 async function createDemoBackend(role) {
@@ -193,12 +193,13 @@ async function createDemoBackend(role) {
     notify(null);
   });
 
-  // 데모용 간단한 규칙 흉내 (진짜 규칙은 database.rules.json)
-  function check(path, val, user) {
+  // 데모용 간단한 규칙 흉내 (진짜 규칙은 database.rules.json). pending 은 한 번에 쓰는 다른 칸들
+  function check(path, val, user, pending = { [path]: val }) {
     if (!user) throw permission();
     if (isAdminEmail(user.email)) return;
     const k = split(path);
     const s = getAt("settings") || {};
+    const nv = (p) => (p in pending ? pending[p] : getAt(p)); // 쓰고 난 뒤의 값
     if (k[0] === "secret") throw permission();
     // 입장: 내 칸에, 선생님이 정한 반 코드와 그 코드의 반을 적어야 들어올 수 있다
     if (k[0] === "members") {
@@ -208,9 +209,32 @@ async function createDemoBackend(role) {
       return;
     }
     if (!getAt("members/" + user.uid)) throw permission();
-    if (k[0] === "works" || k[0] === "thumbs") {
-      if (!slotIds(user.uid).includes(k[1])) throw permission();
+    // 작품: 예전 자리(계정 id) 이거나, owners 에 내 계정이 적힌 작품만
+    if (k[0] === "works" || k[0] === "thumbs" || k[0] === "authors") {
+      const byOwner = getAt("owners/" + k[1]) === user.uid || nv("owners/" + k[1]) === user.uid;
+      const inSlot = SLOT_KEYS.some((n) => nv(`mine/${user.uid}/${n}`) === k[1]); // 내 자리(1~3)에 있는 작품만 쓸 수 있다
+      // 예전 방식 id(계정 id)는 이미 있는 작품만 고치거나 지울 수 있다. 새 작품은 늘 무작위 id
+      const legacy = k[0] !== "authors" && slotIds(user.uid).includes(k[1]) && getAt("works/" + k[1]) != null;
+      if (!(byOwner && (val == null || inSlot)) && !legacy) throw permission();
+      if (k[0] === "authors" && val == null && nv("works/" + k[1]) != null) throw permission(); // 작품이 남아 있으면 작가 기록은 못 지운다
       if (val != null && !s.submitOpen) throw permission();
+      if (k[0] === "works" && val && val.anon === true
+        && ("num" in val || "name" in val || "cls" in val || val.scope === "class" || !nv("authors/" + k[1]))) throw permission();
+    }
+    // 주인 기록: 새로 만들 때는 내 자리(mine)가 그 작품을 가리켜야 하고, 지울 때는 작품도 함께 지워야 한다
+    if (k[0] === "owners") {
+      const old = getAt(path);
+      const make = old == null && val === user.uid && WORK_ID_RE.test(k[1]) && SLOT_KEYS.some((n) => nv(`mine/${user.uid}/${n}`) === k[1]);
+      const drop = old === user.uid && val == null && nv("works/" + k[1]) == null && nv("authors/" + k[1]) == null;
+      if (!make && !drop) throw permission();
+    }
+    // 내 작품 자리: 1~3번만, 그 자리의 예전 작품이 없어야 바꿀 수 있다
+    if (k[0] === "mine") {
+      const old = getAt(path);
+      if (k[1] !== user.uid || k.length !== 3 || !SLOT_KEYS.includes(k[2])) throw permission();
+      if (old != null && nv("works/" + old) != null) throw permission();
+      if (val != null && !WORK_ID_RE.test(val)) throw permission();
+      if (val != null && nv("works/" + slotIds(user.uid)[Number(k[2]) - 1]) != null) throw permission(); // 같은 번호의 예전 작품이 있으면 안 된다
     }
     if (k[0] === "votes") {
       if (k[1] !== user.uid) throw permission();
@@ -218,7 +242,7 @@ async function createDemoBackend(role) {
       const v = k.length === 2 ? val : null;
       if (v) {
         // 작품마다 true 한 칸, 내 작품과 없는 작품은 안 됨 (개수 제한 없음)
-        if (Object.entries(v).some(([w, x]) => x !== true || ownerOf(w) === user.uid || !getAt("works/" + w))) throw permission();
+        if (Object.entries(v).some(([w, x]) => x !== true || ownerOf(w) === user.uid || getAt("owners/" + w) === user.uid || !getAt("works/" + w))) throw permission();
       }
     }
     if (k[0] === "comments" && val != null && !s.commentsOpen) throw permission();
@@ -274,7 +298,7 @@ async function createDemoBackend(role) {
       async set(path, val) { await wait(); check(path, val, user); setAt(path, val); saveTree(); notify([path]); },
       async update(updates) {
         await wait();
-        for (const [p, v] of Object.entries(updates)) check(p, v, user);
+        for (const [p, v] of Object.entries(updates)) check(p, v, user, updates);
         for (const [p, v] of Object.entries(updates)) setAt(p, v);
         saveTree();
         notify(Object.keys(updates));

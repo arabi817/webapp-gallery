@@ -4,7 +4,7 @@ import { createBackend } from "./backend.js";
 import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, confirmDialog, parseBannedWords, workNo, clsBadge,
   clockText, countReactions, assignRanks, tallyVotes, createThumbLoader, bindGate, downloadCSV,
-  voteIds, isClassOnly, SCOPE_LABEL, normCode, CODE_RE, classCode, cleanUrl, ownerOf,
+  voteIds, isClassOnly, SCOPE_LABEL, normCode, CODE_RE, classCode, cleanUrl, ownerOf, isAnon,
 } from "./common.js";
 
 mountDemoBanner("예시 모드예요. 이 기기에만 저장되고, 선생님 계정으로 들어가요.");
@@ -17,7 +17,7 @@ const backend = await createBackend({ demoRole: "teacher" });
 const { db, auth } = backend;
 const thumbs = createThumbLoader(db);
 
-const D = { settings: null, secret: {}, members: {}, users: {}, works: {}, hidden: {}, reactions: {}, votes: {}, comments: {}, reports: {} };
+const D = { settings: null, secret: {}, members: {}, users: {}, works: {}, hidden: {}, reactions: {}, votes: {}, comments: {}, reports: {}, owners: {}, authors: {}, mine: {} };
 const UI = {
   tab: "comments", cFilter: "all", cQuery: "", cSel: null,
   wClass: 0, wQuery: "", wSel: null, vClass: 0, bannedDirty: false, codeDirty: false,
@@ -42,7 +42,7 @@ async function start(user) {
     console.error(e);
     toast("설정을 불러오지 못했어요. 보안 규칙의 관리자 이메일을 확인해 주세요");
   }
-  const keys = ["settings", "secret", "members", "users", "works", "hidden", "reactions", "votes", "comments", "reports"];
+  const keys = ["settings", "secret", "members", "users", "works", "hidden", "reactions", "votes", "comments", "reports", "owners", "authors", "mine"];
   unsubs = keys.map((k) => db.listen(k, (v) => { D[k] = k === "settings" ? { ...DEFAULT_SETTINGS, ...(v || {}) } : v || {}; schedule(); },
     (e) => { console.error(e); $("#summaryText").textContent = "데이터를 불러오지 못했어요. 보안 규칙에 선생님 이메일이 들어 있는지 확인해 주세요."; }));
   selectTab(location.hash.slice(1) || "comments");
@@ -84,6 +84,12 @@ $(".admin-tabs").addEventListener("click", (e) => {
 /* ================= 도우미 ================= */
 // 학생은 입장할 때 적은 반, 번호, 이름(members)으로 알아본다. users 는 예전 구글 로그인 기록
 const memberText = (m) => `${m.cls}반 ${m.num}번 ${m.name}`;
+// 작품 주인: 새 작품은 owners(선생님만 읽음), 예전 작품은 작품 id 가 곧 계정 id
+const ownerUid = (wid) => D.owners[wid] || ownerOf(wid);
+// 선생님 화면용 작품: 익명 작품도 authors 에 적힌 반·번호·이름을 채워서 본다 (anon 표시는 그대로)
+const full = (wid) => { const w = D.works[wid]; return w ? { ...w, ...(D.authors[wid] || {}) } : null; };
+const workerText = (w) => (w && w.name ? `${w.cls}반 ${w.num}번 ${w.name}` : "이름 모름");
+const anonTag = (w) => (isAnon(w) ? `<span class="tag tag--anon">익명</span>` : "");
 function who(uid) {
   const w = D.works[uid], m = D.members[uid], u = D.users[uid];
   const label = w ? `${w.cls}반 ${w.num}번 ${w.name}` : m ? memberText(m) : (u && u.name) || "이름 모름";
@@ -91,12 +97,12 @@ function who(uid) {
 }
 // 작품에 적은 이름과 입장할 때 적은 이름이 다를 때만 덧붙여 보여 준다
 function acctNote(wid) {
-  const w = D.works[wid], m = D.members[ownerOf(wid)], u = D.users[ownerOf(wid)];
-  if (m) return w && memberText(m) !== `${w.cls}반 ${w.num}번 ${w.name}` ? `입장: ${memberText(m)}` : "";
+  const w = full(wid), m = D.members[ownerUid(wid)], u = D.users[ownerUid(wid)];
+  if (m) return w && memberText(m) !== workerText(w) ? `입장: ${memberText(m)}` : "";
   return (u && u.email) || "";
 }
 function acctFull(wid) {
-  const m = D.members[ownerOf(wid)], u = D.users[ownerOf(wid)];
+  const m = D.members[ownerUid(wid)], u = D.users[ownerUid(wid)];
   if (m) return `${memberText(m)} (${clockText(m.joinedAt || 0)} 입장)`;
   return (u && u.email) || "";
 }
@@ -168,7 +174,7 @@ function renderComments() {
     const hid = c.reps >= hideN();
     return `<li class="c-row ${UI.cSel === key ? "is-selected" : ""}" tabindex="0" data-key="${esc(key)}" aria-selected="${UI.cSel === key}">
       <div class="c-main"><p class="c-text">${esc(c.text)}</p>
-        <p class="c-work">${w ? `${w.cls}반 ${esc(w.name)}의 「${esc(w.title)}」` : "지운 작품"}</p></div>
+        <p class="c-work">${w ? `${esc(workerText(full(c.wid)))}${isAnon(w) ? "(익명)" : ""}의 「${esc(w.title)}」` : "지운 작품"}</p></div>
       <div class="c-author"><span>${esc(a.label)}</span><span class="email">${esc(a.email)}</span></div>
       <span class="c-rep ${hid ? "is-hidden" : ""}">${c.reps ? `신고 ${c.reps}${hid ? " 가림" : ""}` : ""}</span>
       <time class="c-time">${clockText(c.ts || 0)}</time>
@@ -233,12 +239,12 @@ function workRows() {
   const tally = tallyVotes(D.votes, D.works);
   return Object.entries(D.works).map(([id, w]) => {
     const r = countReactions(D.reactions[id]);
-    return { id, ...w, react: r, comments: Object.keys(D.comments[id] || {}).length, votes: tally[id] || 0, hidden: !!D.hidden[id], email: acctNote(id), acct: acctFull(id) };
+    return { id, ...full(id), react: r, comments: Object.keys(D.comments[id] || {}).length, votes: tally[id] || 0, hidden: !!D.hidden[id], email: acctNote(id), acct: acctFull(id) };
   });
 }
 const wRowEls = new Map();
 function renderWorks() {
-  let rows = workRows().sort((a, b) => a.cls - b.cls || a.num - b.num);
+  let rows = workRows().sort((a, b) => (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
   if (UI.wClass) rows = rows.filter((r) => r.cls === UI.wClass);
   const q = UI.wQuery.trim().toLowerCase();
   if (q) rows = rows.filter((r) => [r.title, r.name, r.email, r.desc].some((x) => String(x || "").toLowerCase().includes(q)));
@@ -260,8 +266,8 @@ function renderWorks() {
         ent = { li, ver: "" };
         wRowEls.set(r.id, ent);
       }
-      $(".w-body", ent.li).innerHTML = `<p class="w-title">${esc(r.title)}${isClassOnly(r) ? `<span class="tag tag--scope">${ICON.lock}우리반만</span>` : ""}${r.hidden ? `<span class="tag tag--hidden">숨김</span>` : ""}</p>
-        <p class="w-sub">${r.cls}반 ${r.num}번 ${esc(r.name)} <span class="muted">${esc(r.email)}</span></p>`;
+      $(".w-body", ent.li).innerHTML = `<p class="w-title">${esc(r.title)}${anonTag(r)}${isClassOnly(r) ? `<span class="tag tag--scope">${ICON.lock}우리반만</span>` : ""}${r.hidden ? `<span class="tag tag--hidden">숨김</span>` : ""}</p>
+        <p class="w-sub">${esc(workerText(r))} <span class="muted">${esc(r.email)}</span></p>`;
       $(".w-stats", ent.li).innerHTML = `<span>반응 <b>${r.react.total}</b></span><span>댓글 <b>${r.comments}</b></span><span>득표 <b>${r.votes}</b></span>`;
       ent.li.classList.toggle("is-selected", UI.wSel === r.id);
       ent.li.setAttribute("aria-selected", String(UI.wSel === r.id));
@@ -294,7 +300,7 @@ let detailVer = "";
 function renderWorkDetail() {
   const box = $("#wDetail");
   const id = UI.wSel;
-  const w = id && D.works[id];
+  const w = id && full(id);
   if (!w) {
     detailVer = "";
     box.innerHTML = `<div class="detail-empty">왼쪽에서 작품을 고르면 여기에서 자세히 보고 숨기거나 지울 수 있어요</div>`;
@@ -308,7 +314,7 @@ function renderWorkDetail() {
   const keepThumb = detailVer === ver ? $(".detail-card .frame", box) : null;
   box.innerHTML = `<article class="detail-card">
     <div class="detail-head">
-      <div class="detail-name"><div class="label-top">${clsBadge(w.cls)}<span class="work-no">${workNo(w, id)}</span>${hidden ? `<span class="tag tag--hidden">학생 화면에서 숨김</span>` : ""}</div>
+      <div class="detail-name"><div class="label-top">${w.cls ? clsBadge(w.cls) : ""}<span class="work-no">${workNo(D.works[id], id, D.works)}</span>${anonTag(w)}${hidden ? `<span class="tag tag--hidden">학생 화면에서 숨김</span>` : ""}</div>
         <h2>${esc(w.title)}</h2></div>
       <div class="detail-buttons">
         <button type="button" class="dt-btn dt-btn--weak dt-btn--s" id="wHide">${hidden ? ICON.eye + "다시 보이기" : ICON.eyeOff + "숨기기"}</button>
@@ -317,7 +323,7 @@ function renderWorkDetail() {
     </div>
     <div class="frame-slot"></div>
     <dl class="info">
-      <dt>만든 사람</dt><dd>${w.cls}반 ${w.num}번 ${esc(w.name)}</dd>
+      <dt>만든 사람</dt><dd>${esc(workerText(w))}${isAnon(w) ? `<br><span class="muted">익명으로 올렸어요. 학생 화면과 TV에는 '익명의 작가'로 보여요</span>` : ""}</dd>
       <dt>공개 범위</dt><dd>${isClassOnly(w) ? `우리반만 (${w.cls}반 학생과 선생님)` : "전학년"}</dd>
       <dt>입장 정보</dt><dd>${esc(acctFull(id) || "알 수 없음")}</dd>
       <dt>링크</dt><dd><a href="${esc(/^https:\/\//.test(cleanUrl(w.url)) ? cleanUrl(w.url) : "#")}" target="_blank" rel="noopener noreferrer">${esc(w.url)}</a></dd>
@@ -344,6 +350,7 @@ function renderWorkDetail() {
 
 async function fullDelete(id) {
   const w = D.works[id];
+  const owner = D.owners[id];
   if (!w) return;
   const voters = Object.entries(D.votes).filter(([, v]) => voteIds(v).includes(id)).map(([u]) => u);
   const comments = Object.keys(D.comments[id] || {}).length;
@@ -358,7 +365,9 @@ async function fullDelete(id) {
   const updates = {
     ["works/" + id]: null, ["thumbs/" + id]: null, ["hidden/" + id]: null,
     ["reactions/" + id]: null, ["comments/" + id]: null, ["reports/" + id]: null,
+    ["owners/" + id]: null, ["authors/" + id]: null,
   };
+  if (owner) for (const [k, x] of Object.entries(D.mine[owner] || {})) if (x === id) updates[`mine/${owner}/${k}`] = null;
   for (const u of voters) for (const [k, x] of Object.entries(D.votes[u] || {})) if (k === id || x === id) updates[`votes/${u}/${k}`] = null;
   try {
     await db.update(updates);
@@ -380,7 +389,7 @@ $("#vChips").addEventListener("click", (e) => {
 function rankedRows(cls) {
   let rows = workRows();
   if (cls) rows = rows.filter((r) => r.cls === cls);
-  rows.sort((a, b) => b.votes - a.votes || b.react.total - a.react.total || a.cls - b.cls || a.num - b.num);
+  rows.sort((a, b) => b.votes - a.votes || b.react.total - a.react.total || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
   return assignRanks(rows, "votes");
 }
 function renderVotes() {
@@ -397,7 +406,7 @@ function renderVotes() {
     <tbody>${rows.map((r) => `<tr>
       <td class="rank">${r.rank}위${r.tied ? "<small>공동</small>" : ""}</td>
       <td class="t" title="${esc(r.title)}">${esc(r.title)}${isClassOnly(r) ? ` <span class="tag tag--scope">우리반만</span>` : ""}${r.hidden ? ` <span class="tag tag--hidden">숨김</span>` : ""}</td>
-      <td>${r.cls}반 ${r.num}번 ${esc(r.name)}</td>
+      <td>${esc(workerText(r))}${anonTag(r)}</td>
       <td class="r votes">${r.votes}</td>
       ${REACTIONS.map((x) => `<td class="r muted">${r.react[x.key]}</td>`).join("")}
       <td class="r">${r.react.total}</td><td class="r muted">${r.comments}</td></tr>`).join("")}</tbody>`;
@@ -406,8 +415,8 @@ $("#csvBtn").addEventListener("click", () => {
   const overall = rankedRows(0);
   const classRank = {};
   for (let c = 1; c <= CLASS_COUNT; c++) rankedRows(c).forEach((r) => (classRank[r.id] = r.rank));
-  const head = ["전체 순위", "반 순위", "반", "번호", "이름", "작품 제목", "득표", ...REACTIONS.map((x) => x.label), "반응 합계", "댓글 수", "공개 범위", "숨김", "링크", "입장 정보"];
-  const body = overall.map((r) => [r.rank, classRank[r.id], r.cls, r.num, r.name, r.title, r.votes, ...REACTIONS.map((x) => r.react[x.key]), r.react.total, r.comments, SCOPE_LABEL[isClassOnly(r) ? "class" : "all"], r.hidden ? "숨김" : "", r.url, r.acct]);
+  const head = ["전체 순위", "반 순위", "반", "번호", "이름", "익명", "작품 제목", "득표", ...REACTIONS.map((x) => x.label), "반응 합계", "댓글 수", "공개 범위", "숨김", "링크", "입장 정보"];
+  const body = overall.map((r) => [r.rank, classRank[r.id], r.cls, r.num, r.name, isAnon(r) ? "익명" : "", r.title, r.votes, ...REACTIONS.map((x) => r.react[x.key]), r.react.total, r.comments, SCOPE_LABEL[isClassOnly(r) ? "class" : "all"], r.hidden ? "숨김" : "", r.url, r.acct]);
   const d = new Date();
   downloadCSV(`웹앱전시관_투표결과_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.csv`, [head, ...body]);
   toast("CSV 파일을 내려받았어요");

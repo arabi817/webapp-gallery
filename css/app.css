@@ -61,6 +61,7 @@ a { color: inherit; }
 .cls-8  { --cb: #e6e5fa; --ci: #3d3b9c; }
 .cls-9  { --cb: #eee3fa; --ci: #642b98; }
 .cls-10 { --cb: #f7e1f2; --ci: #862673; }
+.cls-anon { --cb: #e9eaee; --ci: #3f4450; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .cls-badge { background: color-mix(in oklch, var(--ci) 55%, #1b1e24); color: var(--cb); }
 }
@@ -272,6 +273,7 @@ dialog.sheet.qr-sheet { max-width: 40rem; }
 .choice strong { display: block; color: var(--text-strong); font-weight: var(--fw-semibold); }
 .choice > span > span { display: block; margin-top: 2px; font-size: var(--fs-small); color: var(--text); }
 .choice:has(input:checked) { background: var(--accent-weak); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.choice.is-disabled { opacity: 0.55; cursor: not-allowed; }
 .work-title {
   margin-top: var(--sp-2);
   font-size: 1.1875rem; font-weight: 700; line-height: 1.35; color: var(--text-strong);
