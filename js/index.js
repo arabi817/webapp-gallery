@@ -235,9 +235,12 @@ function hashRand(id) {
   for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 2654435761);
   return h >>> 0;
 }
+// 탭: 0 전체, -1 익명, 1~10 반. 익명 작품은 반을 저장하지 않아 반 탭에는 안 나오고 전체와 익명 탭에만 나온다
+const ANON_TAB = -1;
+const tabName = (c) => (c === ANON_TAB ? "익명" : c ? c + "반" : "전체");
+const inTab = (w, c) => !c || (c === ANON_TAB ? isAnon(w) : w.cls === c);
 function listWorks() {
-  let list = allWorks();
-  if (S.cls) list = list.filter((w) => w.cls === S.cls);
+  let list = allWorks().filter((w) => inTab(w, S.cls));
   const q = S.query.trim().toLowerCase();
   if (q) list = list.filter((w) => [w.title, artistName(w), w.desc, w.cls ? `${w.cls}반` : ""].some((x) => String(x || "").toLowerCase().includes(q)));
   const react = (w) => countReactions(S.reactions[w.id]).total;
@@ -279,8 +282,7 @@ function renderChrome() {
   $("#workCount").innerHTML = `${fmt(list.length)}<small>점</small>`;
   $$(".class-tab").forEach((t) => {
     const c = Number(t.dataset.cls);
-    const n = c ? list.filter((w) => w.cls === c).length : list.length;
-    $(".n", t).textContent = n;
+    $(".n", t).textContent = list.filter((w) => inTab(w, c)).length;
     t.setAttribute("aria-selected", String(c === S.cls));
     t.tabIndex = c === S.cls ? 0 : -1;
   });
@@ -288,9 +290,9 @@ function renderChrome() {
 
 function buildTabs() {
   const box = $("#classTabs");
-  const items = [0, ...Array.from({ length: CLASS_COUNT }, (_, i) => i + 1)];
+  const items = [0, ANON_TAB, ...Array.from({ length: CLASS_COUNT }, (_, i) => i + 1)];
   box.innerHTML = items.map((c) =>
-    `<button type="button" role="tab" class="class-tab" data-cls="${c}" aria-selected="${c === S.cls}" aria-controls="grid">${c ? c + "반" : "전체"}<span class="n num"></span></button>`).join("");
+    `<button type="button" role="tab" class="class-tab" data-cls="${c}" aria-selected="${c === S.cls}" aria-controls="grid">${tabName(c)}<span class="n num"></span></button>`).join("");
 }
 $("#classTabs").addEventListener("click", (e) => {
   const t = e.target.closest(".class-tab");
@@ -342,8 +344,8 @@ function emptyHTML() {
     <h2>'${esc(q)}'와 맞는 작품이 없어요</h2><p>제목이나 이름을 조금 다르게 적어 보거나, 반 탭을 "전체"로 바꿔 보세요.</p></li>`;
   const canUpload = S.settings.submitOpen && myWorks().length < WORKS_PER_STUDENT;
   return `<li class="empty"><div class="empty-icon">${ICON.grid}</div>
-    <h2>${S.cls ? S.cls + "반 작품이 아직 없어요" : "아직 전시된 작품이 없어요"}</h2>
-    <p>${canUpload ? "첫 번째로 작품을 걸어 볼까요?" : "친구들이 작품을 올리면 여기에 걸려요."}</p>
+    <h2>${S.cls ? tabName(S.cls) + " 작품이 아직 없어요" : "아직 전시된 작품이 없어요"}</h2>
+    <p>${S.cls === ANON_TAB ? "올릴 때 '익명으로 올리기'에 체크한 작품이 여기에 걸려요." : canUpload ? "첫 번째로 작품을 걸어 볼까요?" : "친구들이 작품을 올리면 여기에 걸려요."}</p>
     ${canUpload ? `<button type="button" class="dt-btn dt-btn--brand-weak" data-act="upload">내 작품 올리기</button>` : ""}</li>`;
 }
 
@@ -364,7 +366,7 @@ function renderGrid() {
   const total = allWorks().length;
   const q = S.query.trim();
   $("#resultLine").textContent = q || S.cls
-    ? `${S.cls ? S.cls + "반 " : ""}${q ? `'${q}' 찾은 ` : ""}작품 ${list.length}점`
+    ? `${S.cls ? tabName(S.cls) + " " : ""}${q ? `'${q}' 찾은 ` : ""}작품 ${list.length}점`
     : `작품 ${total}점`;
   if (unseenClassOnly()) $("#resultLine").insertAdjacentHTML("beforeend",
     `<span class="result-note">${ICON.lock}우리반만 보이게 한 작품도 있어요. 내 작품을 올리면 우리 반 작품을 모두 볼 수 있어요</span>`);
