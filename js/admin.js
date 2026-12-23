@@ -5,6 +5,7 @@ import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, confirmDialog, parseBannedWords, workNo, clsBadge,
   clockText, countReactions, assignRanks, tallyVotes, createThumbLoader, bindGate, downloadCSV,
   voteIds, isClassOnly, SCOPE_LABEL, normCode, CODE_RE, classCode, cleanUrl, ownerOf, isAnon,
+  isLegacyWorkId, newWorkId, slotIds, SLOT_KEYS,
 } from "./common.js";
 
 mountDemoBanner("예시 모드예요. 이 기기에만 저장되고, 선생님 계정으로 들어가요.");
@@ -242,8 +243,20 @@ function workRows() {
     return { id, ...full(id), react: r, comments: Object.keys(D.comments[id] || {}).length, votes: tally[id] || 0, hidden: !!D.hidden[id], email: acctNote(id), acct: acctFull(id) };
   });
 }
+// 우리반만 공개는 2026-12-23 에 없앴다. 그 전에 우리반만으로 올린 작품은 선생님이 익명으로 바꿔 전학년에 건다
+const classOnlyIds = () => Object.keys(D.works).filter((id) => isClassOnly(D.works[id]));
+$("#wScopeNote").addEventListener("click", () => {
+  const ids = classOnlyIds();
+  if (!ids.length) return;
+  UI.wSel = ids[(ids.indexOf(UI.wSel) + 1) % ids.length];
+  renderWorks();
+  if (window.innerWidth < 1024) $("#wDetail").scrollIntoView({ behavior: "smooth", block: "start" });
+});
 const wRowEls = new Map();
 function renderWorks() {
+  const left = classOnlyIds().length;
+  $("#wScopeNote").hidden = !left;
+  $("#wScopeNote").innerHTML = left ? `${ICON.lock}<span>우리반만 보이는 작품이 <strong>${left}개</strong> 있어요. 눌러서 하나씩 보기</span>` : "";
   let rows = workRows().sort((a, b) => (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
   if (UI.wClass) rows = rows.filter((r) => r.cls === UI.wClass);
   const q = UI.wQuery.trim().toLowerCase();
@@ -331,7 +344,12 @@ function renderWorkDetail() {
       <dt>올린 시각</dt><dd class="num">${clockText(w.updatedAt || 0)}</dd>
       <dt>반응</dt><dd><div class="sticker-stats">${REACTIONS.map((x) => `<span>${ICON[x.key]}${x.label} ${r[x.key]}</span>`).join("")}</div></dd>
       <dt>득표, 댓글</dt><dd>득표 ${votes}표, 댓글 ${comments}개</dd>
-    </dl></article>`;
+    </dl>
+    ${isClassOnly(w) ? `<div class="scope-move">
+      <p>지금은 ${w.cls}반 학생과 선생님만 보는 작품이에요. 익명으로 공개하면 반·번호·이름은 자동으로 숨겨져요. 스크린샷, 웹앱 화면, 댓글에 이름이 남아 있는지는 직접 확인해 주세요.</p>
+      ${nameHits(id).length ? `<p class="scope-warn">${nameHits(id).join(", ")}에 만든 사람 이름이 들어 있어요</p>` : ""}
+      ${ownComment(id) ? `<p class="scope-warn">만든 사람이 직접 쓴 댓글이 있어요. 읽고 누군지 드러나면 지워 주세요</p>` : ""}
+      <button type="button" class="dt-btn dt-btn--primary" id="wOpenAnon">익명으로 전학년에 공개</button></div>` : ""}</article>`;
   const slot = $(".frame-slot", box);
   if (keepThumb) slot.replaceWith(keepThumb);
   else {
@@ -346,6 +364,79 @@ function renderWorkDetail() {
     } catch (e) { writeError(e); }
   });
   $("#wDelete").addEventListener("click", () => fullDelete(id));
+  if ($("#wOpenAnon")) $("#wOpenAnon").addEventListener("click", () => openAsAnon(id));
+}
+
+// 만든 사람 이름(성을 뺀 이름도)이 글자로 들어 있는 곳. 스크린샷 속 글자는 알 수 없어 선생님이 직접 본다
+function nameHits(id) {
+  const w = full(id);
+  const name = String((w && w.name) || "").replace(/\s/g, "");
+  if (name.length < 2) return [];
+  const keys = name.length >= 3 ? [name, name.slice(1)] : [name];
+  const has = (t) => { const s = String(t || "").replace(/\s/g, ""); return keys.some((k) => s.includes(k)); };
+  const comments = Object.values(D.comments[id] || {}).map((c) => c && c.text);
+  return [["제목", has(w.title)], ["소개", has(w.desc)], ["댓글", comments.some(has)]].filter(([, hit]) => hit).map(([label]) => label);
+}
+
+const ownComment = (id) => Object.values(D.comments[id] || {}).some((c) => c && c.uid === ownerUid(id));
+
+// 우리반만 작품을 익명으로 바꿔 전학년에 건다. 스티커, 댓글, 투표는 그대로 옮긴다
+async function openAsAnon(id) {
+  if (!isClassOnly(D.works[id])) return;
+  const hits = nameHits(id);
+  const ok = await confirmDialog({
+    title: `「${D.works[id].title}」을 익명으로 전학년에 공개할까요?`,
+    body: `2학년 모두에게 '익명의 작가' 작품으로 보여요. 스티커, 댓글, 투표는 그대로 남아요.${hits.length ? ` ${hits.join(", ")}에 만든 사람 이름이 들어 있어서 누군지 알 수 있어요.` : ""}`,
+    confirmLabel: "익명으로 공개하기",
+  });
+  if (!ok) return;
+  try {
+    const thumb = await db.get("thumbs/" + id);
+    const w = D.works[id]; // 묻는 사이에 학생이 고치거나 지웠을 수 있어 다시 본다
+    if (!isClassOnly(w)) return toast("그사이 작품이 바뀌었어요. 다시 확인해 주세요");
+    const { cls, num, name, title, desc = "", url, updatedAt } = w;
+    const pub = { title, desc, url, updatedAt, scope: "all", anon: true }; // 공개해도 되는 칸만 골라 담는다
+    const ident = { cls, num, name };
+    if (!isLegacyWorkId(id)) {
+      await db.update({ ["works/" + id]: pub, ["authors/" + id]: ident });
+    } else {
+      // 예전 작품은 id 가 계정 id 라서, 누구인지 이어 맞출 수 없게 새 무작위 id 로 옮긴다
+      const owner = ownerUid(id), ids = slotIds(owner), mine = D.mine[owner] || {};
+      const free = (k) => !mine[k] || !D.works[mine[k]];
+      const own = String(ids.indexOf(id) + 1);
+      const slot = free(own) ? own : SLOT_KEYS.find((k, i) => free(k) && !D.works[ids[i]]);
+      if (!slot) return toast("이 학생은 작품 자리가 꽉 차서 바꾸지 못했어요");
+      const nid = newWorkId();
+      const updates = {
+        ["owners/" + nid]: owner, [`mine/${owner}/${slot}`]: nid, ["works/" + nid]: pub, ["authors/" + nid]: ident,
+        ["works/" + id]: null, ["thumbs/" + id]: null,
+      };
+      if (thumb) updates["thumbs/" + nid] = thumb;
+      for (const k of ["reactions", "comments", "reports", "hidden"]) {
+        if (D[k][id]) Object.assign(updates, { [`${k}/${nid}`]: D[k][id], [`${k}/${id}`]: null });
+      }
+      // 투표는 새 작품이 먼저 있어야 규칙을 통과해서 따로 옮긴다
+      const moved = {};
+      for (const [u, v] of Object.entries(D.votes)) {
+        if (!voteIds(v).includes(id)) continue;
+        for (const [k, x] of Object.entries(v)) if (k === id || x === id) moved[`votes/${u}/${k}`] = null;
+        moved[`votes/${u}/${nid}`] = true;
+      }
+      await db.update(updates);
+      UI.wSel = nid;
+      if (Object.keys(moved).length) {
+        try { await db.update(moved); }
+        catch (e) {
+          console.error(e);
+          return toast("익명으로 공개했지만 투표는 옮기지 못했어요", {
+            action: "다시 옮기기", onAction: () => db.update(moved).then(() => toast("투표도 옮겼어요")).catch(writeError),
+          });
+        }
+      }
+    }
+    toast("익명으로 전학년에 공개했어요");
+    renderWorks();
+  } catch (e) { writeError(e); }
 }
 
 async function fullDelete(id) {

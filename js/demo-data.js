@@ -122,9 +122,6 @@ function rng(seed) {
   };
 }
 
-// 우리반만 보이게 한 예시 작품 (3반 최민서, 7반 장하린)
-const CLASS_ONLY = ["s04", "s09"];
-
 export function buildDemoData() {
   const r = rng(20261203);
   const now = Date.now();
@@ -140,7 +137,7 @@ export function buildDemoData() {
     d.works[uid] = {
       title, desc, name, cls, num,
       url: `https://gemini.google.com/share/demo${uid}${i}a7`,
-      scope: CLASS_ONLY.includes(uid) ? "class" : "all",
+      scope: "all",
       updatedAt: now - (i * 5 + 1) * H,
     };
     d.thumbs[uid] = appShot({ ...pal, title, art: ART[art] });
@@ -152,9 +149,6 @@ export function buildDemoData() {
   });
 
   const everyone = [...WORKS.map((w) => w[0]), ...VOTER_NAMES.map((_, i) => "v" + String(i + 1).padStart(2, "0"))];
-  const clsOf = Object.fromEntries([...WORKS.map((w) => [w[0], w[1]]), ...VOTER_NAMES.map((_, i) => ["v" + String(i + 1).padStart(2, "0"), (i % 10) + 1])]);
-  // 우리반만 작품은 같은 반 학생만 보고 반응한다
-  const sees = (u, w) => !CLASS_ONLY.includes(w) || clsOf[u] === clsOf[w];
   const workIds = WORKS.map((w) => w[0]);
   const keys = ["like", "fire", "idea", "fun", "pretty"];
   // 인기에 차이가 나도록 작품마다 가중치를 준다
@@ -163,7 +157,7 @@ export function buildDemoData() {
   for (const w of workIds) {
     for (const k of keys) {
       for (const u of everyone) {
-        if (u === w || !sees(u, w)) continue;
+        if (u === w) continue;
         if (r() < weight[w] * (k === "like" ? 0.9 : 0.4)) {
           (d.reactions[w] ??= {})[k] ??= {};
           d.reactions[w][k][u] = true;
@@ -173,7 +167,7 @@ export function buildDemoData() {
   }
   for (const u of everyone) {
     if (r() < 0.25) continue; // 아직 투표 안 한 사람
-    const picks = workIds.filter((w) => w !== u && sees(u, w)).sort((a, b) => r() * weight[b] - r() * weight[a]).slice(0, 1 + Math.floor(r() * 8));
+    const picks = workIds.filter((w) => w !== u).sort((a, b) => r() * weight[b] - r() * weight[a]).slice(0, 1 + Math.floor(r() * 8));
     d.votes[u] = Object.fromEntries(picks.map((w) => [w, true]));
   }
   let c = 0;
@@ -181,7 +175,7 @@ export function buildDemoData() {
     const n = Math.floor(weight[w] * 8 * r()) + 1;
     for (let j = 0; j < n; j++) {
       const author = everyone[Math.floor(r() * everyone.length)];
-      if (author === w || !sees(author, w)) continue;
+      if (author === w) continue;
       const id = "c" + String(++c).padStart(3, "0");
       (d.comments[w] ??= {})[id] = { uid: author, text: COMMENTS[Math.floor(r() * COMMENTS.length)], ts: now - Math.floor(r() * 40) * H - j * 60000 };
     }

@@ -114,7 +114,7 @@ async function createFirebaseBackend() {
 /* ------------------------------------------------------------------ */
 /*  데모: localStorage에 나무 모양 데이터를 두고 세 페이지가 함께 쓴다   */
 /* ------------------------------------------------------------------ */
-const DEMO_KEY = "yurak-gallery-demo-v5";
+const DEMO_KEY = "yurak-gallery-demo-v6";
 const DEMO_LOGIN_KEY = "yurak-gallery-demo-login-";
 
 async function createDemoBackend(role) {

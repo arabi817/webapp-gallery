@@ -218,7 +218,7 @@ const myWork = () => myWorks()[0] || null;
 const openSlot = () => SLOT_KEYS.find((k, i) => (!S.mine[k] || !S.works[S.mine[k]]) && !S.works[slotIds(uid())[i]]) || null;
 const freeSlot = () => (S.works && myWorks().length < WORKS_PER_STUDENT ? openSlot() : null);
 const validVotes = () => voteIds(S.myVotes).filter((w) => S.works && S.works[w]);
-// 우리반만 작품은 같은 반 학생에게만 보인다. 반은 내 작품의 반, 없으면 입장할 때 고른 반 (선생님은 관리 화면에서 모두 봐요)
+// 우리반만 공개는 2026-12-23 에 없앴다. 그 전에 우리반만으로 올린 작품은 고쳐서 저장하기 전까지 같은 반 학생에게만 보인다. 반은 내 작품의 반, 없으면 입장할 때 고른 반 (선생님은 관리 화면에서 모두 봐요)
 const myCls = () => (myWork() && Number(myWork().cls)) || (S.member && Number(S.member.cls)) || 0;
 const canSee = (w) => !!w && (isMine(w.id) || !isClassOnly(w) || (myCls() > 0 && Number(w.cls) === myCls()));
 const commentCount = (id) => Object.keys(S.comments[id] || {}).length;
@@ -738,17 +738,17 @@ async function openUpload(editId) {
     if (upload.open) return;
   }
   const count = myWorks().length;
-  up = { id, slot, isNew: !editing, legacy: !!editing && isLegacyWorkId(editing), dirty: false, thumb: null, hasOldThumb: !!mine };
+  up = { id, slot, isNew: !editing, legacy: !!editing && isLegacyWorkId(editing), wasAnon: isAnon(mine), dirty: false, thumb: null, hasOldThumb: !!mine };
   const m = S.member || {};
   const first = myWorks().find((w) => !isAnon(w));
   const base = first || { cls: m.cls || "", num: m.num || "", name: (m.name || "").slice(0, NAME_MAX) };
   const v = mine ? { ...base, ...mine, ...(who || {}) } : { cls: base.cls, num: base.num, name: base.name, title: "", desc: "", url: "" };
-  const scope = v.scope === "class" ? "class" : "all";
   upload.innerHTML = `
     <div class="sheet-head"><h2 id="uTitle">${mine ? "내 작품 고치기" : count ? "작품 하나 더 올리기" : "내 작품 올리기"}</h2>
       <button type="button" class="icon-btn" id="uClose" aria-label="닫기">${ICON.close}</button></div>
     <form class="sheet-body form" id="uForm" novalidate>
-      <p class="form-intro">작품은 1명당 ${WORKS_PER_STUDENT}개까지 올릴 수 있어요. ${mine ? "고친 내용은 바로 전시관에 반영돼요." : `올리면 바로 전시관에 걸려요. (${count + 1}번째 작품)`}</p>
+      <p class="form-intro">작품은 1명당 ${WORKS_PER_STUDENT}개까지 올릴 수 있어요. ${mine ? "고친 내용은 바로 전시관에 반영돼요." : `올리면 바로 전시관에 걸리고 2학년 모두가 봐요. (${count + 1}번째 작품)`}</p>
+      ${isClassOnly(mine) ? `<p class="scope-note">${ICON.lock}<span>지금은 우리 반만 보는 작품이에요. 저장하면 <strong>2학년 모두</strong>가 볼 수 있어요.</span></p>` : ""}
       <div class="field-row">
         <div class="field" data-f="cls"><label for="fCls">반</label>
           <select id="fCls" required><option value="">반 고르기</option>
@@ -773,14 +773,6 @@ async function openUpload(editId) {
       <div class="field" data-f="url"><label for="fUrl">웹앱 링크</label>
         <input id="fUrl" type="url" inputmode="url" value="${esc(v.url)}" placeholder="https://gemini.google.com/share/..." autocapitalize="off" spellcheck="false" required>
         <p class="field-msg"></p></div>
-      <div class="field" data-f="scope" role="radiogroup" aria-labelledby="scopeLabel"><span class="label-text" id="scopeLabel">누가 볼 수 있나요?</span>
-        <div class="choices">
-          <label class="choice"><input type="radio" name="fScope" value="class" ${scope === "class" ? "checked" : ""}>
-            <span><strong>우리반만 보이게 할래요</strong><span id="scopeClassHint"></span></span></label>
-          <label class="choice"><input type="radio" name="fScope" value="all" ${scope === "all" ? "checked" : ""}>
-            <span><strong>전학년이 보이게 할래요</strong><span>2학년 모두가 봐요. 스티커, 댓글, 투표도 2학년 모두 할 수 있어요</span></span></label>
-        </div>
-        <p class="field-msg is-error"></p></div>
       <div class="field" data-f="thumb"><span class="label-text" id="shotLabel">스크린샷</span>
         <label class="shot-picker ${mine ? "has-image" : ""}" id="shotPicker">
           <input type="file" accept="image/*" id="fShot" aria-labelledby="shotLabel">
@@ -810,26 +802,15 @@ async function openUpload(editId) {
     });
   }
   const form = $("#uForm");
-  const scopeHint = () => {
-    const c = Number($("#fCls").value);
-    const who = c ? c + "반" : "같은 반";
+  const anonHint = () => {
     const anon = $("#fAnon").checked;
-    // 익명 작품은 반이 드러나지 않게 전학년에만 건다 (우리반만은 반을 저장해야 해서)
-    const classRadio = $('input[name="fScope"][value="class"]', upload);
-    classRadio.disabled = anon;
-    classRadio.closest(".choice").classList.toggle("is-disabled", anon);
-    if (anon && classRadio.checked) $('input[name="fScope"][value="all"]', upload).checked = true;
-    $("#scopeClassHint").textContent = anon
-      ? "익명 작품은 반이 드러나지 않게 전학년에만 걸 수 있어요"
-      : `${who} 친구들과 선생님만 봐요. 스티커, 댓글, 투표도 ${who} 친구들만 할 수 있어요`;
     $("#anonNote").textContent = !anon ? ""
       : "제목·소개·스크린샷·웹앱 화면이나 링크 주소에 이름(별명)이 있으면 누군지 알 수 있어요."
         + (mine && !isAnon(mine) ? " 이름을 밝히고 올렸던 작품이라 그사이 본 친구는 알 수도 있어요." : "")
         + (up.legacy && !isAnon(mine) ? " 예전 방식으로 올린 작품이라 익명으로 바꾸면 지금까지 받은 스티커, 댓글, 투표는 없어져요." : "");
   };
-  scopeHint();
-  $("#fCls").addEventListener("change", scopeHint);
-  $("#fAnon").addEventListener("change", scopeHint);
+  anonHint();
+  $("#fAnon").addEventListener("change", anonHint);
   const counters = () => $$("[data-count]", form).forEach((c) => {
     const inp = c.closest(".field").querySelector("input, textarea");
     c.textContent = `${inp.value.length}/${c.dataset.count}`;
@@ -886,7 +867,7 @@ async function saveWork() {
   const data = {
     cls: Number(val("#fCls")), num: Number(val("#fNum")), name: val("#fName"),
     title: val("#fTitle"), desc: val("#fDesc"), url: cleanUrl(val("#fUrl")),
-    scope: ($('input[name="fScope"]:checked', upload) || {}).value === "class" ? "class" : "all",
+    scope: "all", // 모든 작품은 전학년 공개
   };
   const errs = {};
   if (!(data.cls >= 1 && data.cls <= CLASS_COUNT)) errs.cls = "반을 골라 주세요";
@@ -913,12 +894,17 @@ async function saveWork() {
     inp && inp.focus({ preventScroll: true });
     return;
   }
+  // 고치는 사이에 선생님이 익명으로 바꾼 작품이면, 이 창의 이름으로 덮어쓰지 않는다
+  if (!up.isNew && (!S.works[up.id] || isAnon(S.works[up.id]) !== up.wasAnon)) {
+    up.dirty = false;
+    upload.close();
+    return toast("그사이 작품이 바뀌었어요. 작품을 다시 열어서 고쳐 주세요");
+  }
   const btn = $("#uSave");
   btn.disabled = true;
   btn.setAttribute("aria-busy", "true");
-  // 익명이면 친구들이 읽는 작품 데이터에 반·번호·이름을 넣지 않는다 (익명 작품은 전학년 공개만)
+  // 익명이면 친구들이 읽는 작품 데이터에 반·번호·이름을 넣지 않는다
   const anon = $("#fAnon").checked;
-  if (anon) data.scope = "all";
   const ident = { cls: data.cls, num: data.num, name: data.name };
   const pub = {
     title: data.title, desc: data.desc, url: data.url, scope: data.scope, updatedAt: db.TS,
@@ -952,8 +938,7 @@ async function saveWork() {
     await db.update(updates);
     up.dirty = false;
     upload.close();
-    const who = data.scope === "class" ? ` ${data.cls}반 친구들에게만 보여요.` : "";
-    toast((isNew ? "작품을 전시했어요." : "고친 내용을 저장했어요.") + (anon ? " 친구들에게는 '익명의 작가'로 보여요." : "") + who);
+    toast((isNew ? "작품을 전시했어요." : "고친 내용을 저장했어요.") + (anon ? " 친구들에게는 '익명의 작가'로 보여요." : ""));
     S.cls = 0; S.query = ""; $("#search").value = "";
     sessionStorage.setItem("gallery-cls", "0");
     renderChrome();
