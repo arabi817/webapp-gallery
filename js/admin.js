@@ -486,39 +486,65 @@ function rankedRows(cls) {
   rows.sort((a, b) => b.votes - a.votes || b.react.total - a.react.total || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
   return assignRanks(rows, "votes");
 }
-/* 명예의 전당: 켜 두면 학생 전시관에 득표 순위 탭이 생긴다. 학생에게는 작품별 표 수만 공개하고, 누가 투표했는지는 공개하지 않는다 */
-const hallNow = () => Object.fromEntries(hallRows(tallyVotes(D.votes, D.works), D.works, D.hidden, D.reactions).map((r) => [r.id, r.votes]));
+/* 명예의 전당: 켜 두면 학생 전시관에 득표 순위 탭이 생긴다. 누가 투표했는지는 공개하지 않는다.
+   표 수를 비공개로 하면(hideVotes) 표 수 대신 순위 점수(등수가 높을수록 큰 수)만 내보낸다. 학생이 데이터를 직접 읽어도 표 수를 알 수 없다 */
+function hallNow(hide) {
+  const rows = hallRows(tallyVotes(D.votes, D.works), D.works, D.hidden, D.reactions);
+  return Object.fromEntries(rows.map((r) => [r.id, hide ? rows.length - r.rank + 1 : r.votes]));
+}
 const hallOn = () => !!(D.hall && D.hall.items);
+const HALL_HIDE_KEY = "gallery-hall-hide-votes"; // 꺼져 있을 때 고른 값은 이 컴퓨터에만 기억한다
+const hallHide = () => (hallOn() ? !!D.hall.hideVotes : localStorage.getItem(HALL_HIDE_KEY) === "1");
+const hallData = (hide) => ({ at: db.TS, items: hallNow(hide), ...(hide ? { hideVotes: true } : {}) });
 const sameItems = (a, b) => { const x = Object.keys(a || {}), y = Object.keys(b || {}); return x.length === y.length && x.every((k) => a[k] === b[k]); };
 const hallReady = () => ["votes", "works", "hidden", "hall"].every((k) => loaded.has(k));
 // 관리 화면을 열어 둔 동안 순위가 바뀌면 5초 뒤에 새 순위를 올린다 (투표가 몰려도 한 번만 쓰게)
 function syncHall() {
-  if (hallTimer || !hallReady() || !hallOn() || sameItems(hallNow(), D.hall.items)) return;
+  if (hallTimer || !hallReady() || !hallOn() || sameItems(hallNow(hallHide()), D.hall.items)) return;
   hallTimer = setTimeout(async () => {
     let wait = 0;
     try {
-      const items = hallNow();
-      // 표가 모두 취소돼 순위가 없으면 내린다
-      if (hallReady() && hallOn() && !sameItems(items, D.hall.items)) await db.set("hall", Object.keys(items).length ? { at: db.TS, items } : null);
+      const items = hallNow(hallHide());
+      if (hallReady() && hallOn() && !sameItems(items, D.hall.items)) {
+        // 공개/비공개 선택(hideVotes)은 건드리지 않는다. 표가 모두 취소돼 순위가 없으면 내린다
+        if (Object.keys(items).length) await db.update({ "hall/at": db.TS, "hall/items": items });
+        else await db.set("hall", null);
+      }
     } catch (e) { console.error(e); wait = 60000; } // 실패하면 1분 뒤에 다시 해 본다
     const again = () => { hallTimer = 0; syncHall(); }; // 쓰는 사이에 들어온 투표가 있으면 한 번 더
     if (wait) hallTimer = setTimeout(again, wait); else again();
   }, 5000);
 }
 function renderHallBox() {
-  const on = hallOn();
+  const on = hallOn(), hide = hallHide(), focused = document.activeElement && document.activeElement.id;
   $("#hallBox").innerHTML = `<div><strong>명예의 전당 ${on ? "공개 중" : "꺼짐"}</strong>
       <p>${on ? `작품 ${Object.keys(D.hall.items).length}점, ${clockText(D.hall.at || 0)} 기준이에요. 이 관리 화면을 열어 두면 새 투표가 저절로 반영돼요.`
-        : `켜면 학생 전시관 맨 앞에 득표 ${HALL_TOP}위까지 보여요. 작품별 표 수만 보이고, 누가 투표했는지는 보이지 않아요.`}</p></div>
+        : `켜면 학생 전시관 맨 앞에 득표 ${HALL_TOP}위까지 보여요. 누가 투표했는지는 보이지 않아요.`}</p>
+      <label class="hall-votes-row"><input type="checkbox" role="switch" id="hallVotes" ${hide ? "" : "checked"}>
+        <span>표 수 공개 <small>${hide ? "비공개예요. 학생에게는 순위만 보여요" : "공개예요. 학생에게 순위와 표 수가 보여요"}</small></span></label></div>
     <button type="button" class="dt-btn dt-btn--s ${on ? "dt-btn--weak" : "dt-btn--primary"}" id="hallBtn">${on ? "학생 화면에서 숨기기" : "학생에게 공개하기"}</button>`;
+  if (focused === "hallVotes" || focused === "hallBtn") $("#" + focused).focus({ preventScroll: true });
 }
+$("#hallBox").addEventListener("change", async (e) => {
+  if (e.target.id !== "hallVotes") return;
+  const hide = !e.target.checked;
+  try {
+    if (hallOn()) {
+      e.target.disabled = true;
+      await db.set("hall", hallData(hide));
+      toast(hide ? "표 수를 숨겼어요. 학생에게는 순위만 보여요" : "학생에게 표 수도 보여 줘요");
+    }
+    localStorage.setItem(HALL_HIDE_KEY, hide ? "1" : "0");
+  } catch (err) { writeError(err); }
+  renderHallBox();
+});
 $("#hallBox").addEventListener("click", async (e) => {
   if (!e.target.closest("#hallBtn")) return;
   try {
     if (hallOn()) { await db.set("hall", null); return toast("명예의 전당을 학생 화면에서 숨겼어요"); }
-    const items = hallNow();
-    if (!Object.keys(items).length) return toast("아직 투표가 없어서 공개할 순위가 없어요");
-    await db.set("hall", { at: db.TS, items });
+    const data = hallData(hallHide());
+    if (!Object.keys(data.items).length) return toast("아직 투표가 없어서 공개할 순위가 없어요");
+    await db.set("hall", data);
     toast("학생 전시관에 명예의 전당을 공개했어요");
   } catch (err) { writeError(err); }
 });

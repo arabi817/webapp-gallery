@@ -247,7 +247,8 @@ function hashRand(id) {
 // 탭: -2 명예의 전당(선생님이 켰을 때만), 0 전체, -1 익명, 1~10 반. 익명 작품은 반을 저장하지 않아 반 탭에는 안 나오고 전체와 익명 탭에만 나온다
 const ANON_TAB = -1, HALL_TAB = -2;
 const tabName = (c) => (c === HALL_TAB ? "명예의 전당" : c === ANON_TAB ? "익명" : c ? c + "반" : "전체");
-const hall = () => hallRows(S.hall && S.hall.items, S.works, S.hidden, S.reactions);
+// 선생님이 표 수를 비공개로 하면 items 는 표 수가 아니라 순위 점수다. 그때는 순위만 보여 준다
+const hall = () => hallRows(S.hall && S.hall.items, S.works, S.hidden, S.reactions).map((r) => (S.hall.hideVotes ? { ...r, votes: 0 } : r));
 const inTab = (w, c) => !c || (c === ANON_TAB ? isAnon(w) : w.cls === c);
 function listWorks() {
   const rank = S.cls === HALL_TAB ? new Map(hall().map((r, i) => [r.id, { i, rank: r.rank, tied: r.tied, votes: r.votes }])) : null;
@@ -334,7 +335,7 @@ function renderHeroHall(rows) {
         <span class="frame-rank${rank <= 3 ? " r" + rank : ""}">${tied ? "공동 " : ""}${rank}위</span></span>
       <span class="hall-text"><strong class="hall-title">${esc(w.title)}</strong>
         <span class="hall-artist">${isAnon(w) ? esc(artistName(w)) : `${w.cls}반 ${esc(artistName(w))}`}</span>
-        <span class="hall-votes">${ICON.starFill}${fmt(votes)}표</span></span></button></li>`).join("")}</ol>`;
+        ${votes ? `<span class="hall-votes">${ICON.starFill}${fmt(votes)}표</span>` : ""}</span></button></li>`).join("")}</ol>`;
   $$(".thumb", box).forEach((t) => thumbs.observe(t));
 }
 $(".hero").addEventListener("click", (e) => {
@@ -416,7 +417,7 @@ function cardLabel(w, c, voted, mine, no) {
       ${S.hidden[w.id] ? `<span class="tag tag--hidden">선생님이 가린 작품</span>` : ""}</div>
     <h3 class="work-title">${esc(w.title)}</h3>
     <p class="work-artist">${esc(artistName(w))}</p>
-    <p class="work-meta">${w.hall ? `<span class="hall-votes">${ICON.starFill}${fmt(w.hall.votes)}표</span>` : ""}<span>${ICON.heart}<span class="sr-only">반응</span>${fmt(c.total)}</span><span>${ICON.comment}<span class="sr-only">댓글</span>${fmt(commentCount(w.id))}</span></p>`;
+    <p class="work-meta">${w.hall && w.hall.votes ? `<span class="hall-votes">${ICON.starFill}${fmt(w.hall.votes)}표</span>` : ""}<span>${ICON.heart}<span class="sr-only">반응</span>${fmt(c.total)}</span><span>${ICON.comment}<span class="sr-only">댓글</span>${fmt(commentCount(w.id))}</span></p>`;
 }
 
 function renderGrid() {
@@ -467,7 +468,7 @@ function renderGrid() {
       rankEl.hidden = !w.hall;
       rankEl.className = `frame-rank${w.hall && w.hall.rank <= 3 ? " r" + w.hall.rank : ""}`;
       rankEl.textContent = w.hall ? `${w.hall.tied ? "공동 " : ""}${w.hall.rank}위` : "";
-      $(".work-open", entry.el).setAttribute("aria-label", `${w.hall ? `${w.hall.tied ? "공동 " : ""}${w.hall.rank}위, ${w.hall.votes}표, ` : ""}${who}, ${w.title}${isClassOnly(w) ? ", 우리반만 보는 작품" : ""}${mine ? ", 내 작품" : ""}, 반응 ${c.total}개, 댓글 ${commentCount(w.id)}개`);
+      $(".work-open", entry.el).setAttribute("aria-label", `${w.hall ? `${w.hall.tied ? "공동 " : ""}${w.hall.rank}위, ${w.hall.votes ? `${w.hall.votes}표, ` : ""}` : ""}${who}, ${w.title}${isClassOnly(w) ? ", 우리반만 보는 작품" : ""}${mine ? ", 내 작품" : ""}, 반응 ${c.total}개, 댓글 ${commentCount(w.id)}개`);
       entry.el.classList.toggle("is-mine", mine);
       entry.sig = sig;
     }
@@ -533,11 +534,6 @@ function openDetail(id) {
             ${isClassOnly(w) ? `<p class="detail-scope">${ICON.lock}${w.cls}반 친구들과 선생님만 볼 수 있는 작품이에요</p>` : ""}
             ${w.desc ? `<p class="detail-desc">${esc(w.desc)}</p>` : ""}
           </div>
-          <div class="detail-actions">
-            <a class="dt-btn dt-btn--primary dt-btn--l" ${safeUrl ? `href="${esc(safeUrl)}"` : 'aria-disabled="true"'} target="_blank" rel="noopener noreferrer">웹앱 열어보기${ICON.external}</a>
-            <button type="button" class="dt-btn dt-btn--outline dt-btn--l" id="dVote"></button>
-          </div>
-          <p class="vote-hint" id="dVoteHint"></p>
         </div>
         <div class="detail-side">
           <section aria-labelledby="dStickerTitle">
@@ -557,6 +553,13 @@ function openDetail(id) {
             <ul class="comments" id="dComments"></ul>
           </section>
         </div>
+      </div>
+    </div>
+    <div class="sheet-foot detail-foot">
+      <p class="vote-hint" id="dVoteHint"></p>
+      <div class="detail-actions">
+        <a class="dt-btn dt-btn--primary dt-btn--l" ${safeUrl ? `href="${esc(safeUrl)}"` : 'aria-disabled="true"'} target="_blank" rel="noopener noreferrer">웹앱 열어보기${ICON.external}</a>
+        <button type="button" class="dt-btn dt-btn--outline dt-btn--l" id="dVote"></button>
       </div>
     </div>`;
   thumbs.paintNow($(".thumb", detail));
@@ -597,7 +600,7 @@ function renderDetailLive() {
   const votes = validVotes();
   const voted = votes.includes(id);
   const vb = $("#dVote");
-  vb.className = `dt-btn dt-btn--l ${voted && !mine ? "dt-btn--brand-weak" : "dt-btn--outline"}`;
+  vb.className = `dt-btn dt-btn--l ${mine ? "dt-btn--outline" : voted ? "vote-btn is-voted" : "vote-btn"}`;
   if (mine) vb.removeAttribute("aria-pressed"); else vb.setAttribute("aria-pressed", String(voted));
   vb.disabled = mine ? !s.submitOpen : !s.votingOpen;
   vb.innerHTML = mine ? `${ICON.edit}내 작품 고치기` : voted ? `${ICON.starFill}투표했어요` : `${ICON.star}투표하기`;

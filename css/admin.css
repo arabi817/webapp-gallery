@@ -44,6 +44,8 @@
 .hall-box > div { flex: 1 1 20rem; min-width: 0; }
 .hall-box strong { display: block; color: var(--text-strong); }
 .hall-box p { margin: 2px 0 0; font-size: var(--fs-small); color: var(--text); }
+.hall-votes-row { display: inline-flex; align-items: center; gap: var(--sp-3); min-height: 2.75rem; margin-top: var(--sp-2); cursor: pointer; color: var(--text-strong); font-weight: var(--fw-semibold); }
+.hall-votes-row small { display: block; font-size: var(--fs-small); font-weight: var(--fw-regular, 400); color: var(--text); }
 /* 예전에 우리반만으로 올린 작품: 익명으로 바꿔 전학년에 걸기 */
 .scope-note--btn { width: 100%; margin-bottom: var(--sp-3); border: 0; font: inherit; font-size: var(--fs-small); text-align: left; cursor: pointer; }
 .scope-note--btn[hidden] { display: none; }
