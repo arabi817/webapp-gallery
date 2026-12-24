@@ -246,7 +246,7 @@ async function createDemoBackend(role) {
       }
     }
     if (k[0] === "comments" && val != null && !s.commentsOpen) throw permission();
-    if (k[0] === "hidden" || k[0] === "settings") throw permission();
+    if (k[0] === "hidden" || k[0] === "settings" || k[0] === "hall") throw permission();
   }
   const permission = () => Object.assign(new Error("PERMISSION_DENIED"), { code: "PERMISSION_DENIED" });
 

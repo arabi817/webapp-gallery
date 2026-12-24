@@ -8,7 +8,7 @@ import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, wireDialog, parseBannedWords, findBanned,
   workNo, clsBadge, timeAgo, countReactions, compressScreenshot, createThumbLoader,
   voteIds, toVoteMap, isClassOnly, normCode, CODE_RE, classCode, cleanUrl, slotIds, ownerOf,
-  newWorkId, isLegacyWorkId, SLOT_KEYS, isAnon, artistName, artistLine, workBadge,
+  newWorkId, isLegacyWorkId, SLOT_KEYS, isAnon, artistName, artistLine, workBadge, hallRows, clockText,
 } from "./common.js";
 
 mountDemoBanner(`예시 모드예요. Firebase 설정을 넣기 전이라 이 기기에만 저장돼요. 예시 입장 코드: ${classCode(1)}(1반) ~ ${classCode(CLASS_COUNT)}(${CLASS_COUNT}반)`);
@@ -25,6 +25,7 @@ const S = {
   settings: { ...DEFAULT_SETTINGS },
   banned: parseBannedWords(DEFAULT_SETTINGS.bannedWords),
   works: null, hidden: {}, reactions: {}, comments: {}, myVotes: {}, reports: {},
+  hall: undefined, // 명예의 전당 { at, items: { 작품id: 표 수 } }. 아직 안 받았으면 undefined, 선생님이 껐으면 null
   mine: {}, // 내 새 작품 자리: { "1": 작품id, ... } (나만 읽을 수 있음)
   cls: Number(sessionStorage.getItem("gallery-cls") || 0),
   sort: sessionStorage.getItem("gallery-sort") || "new",
@@ -148,6 +149,7 @@ function start(user) {
     db.listen("comments", (v) => { S.comments = v || {}; sched(); }, onErr),
     db.listen("votes/" + user.uid, (v) => { S.myVotes = v || {}; sched(); }, onErr),
     db.listen("mine/" + user.uid, (v) => { S.mine = v || {}; sched(); }, onErr),
+    db.listen("hall", (v) => { S.hall = v; sched(); }, (e) => { console.warn("명예의 전당을 읽지 못했어요", e); S.hall = null; sched(); }), // 없어도 전시관은 그대로 열린다
   ];
 }
 function stop() {
@@ -158,6 +160,7 @@ function stop() {
   S.user = null;
   S.works = null;
   S.mine = {};
+  S.hall = undefined;
   cardEls.clear();
   $("#grid").innerHTML = "";
 }
@@ -235,14 +238,17 @@ function hashRand(id) {
   for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 2654435761);
   return h >>> 0;
 }
-// 탭: 0 전체, -1 익명, 1~10 반. 익명 작품은 반을 저장하지 않아 반 탭에는 안 나오고 전체와 익명 탭에만 나온다
-const ANON_TAB = -1;
-const tabName = (c) => (c === ANON_TAB ? "익명" : c ? c + "반" : "전체");
+// 탭: -2 명예의 전당(선생님이 켰을 때만), 0 전체, -1 익명, 1~10 반. 익명 작품은 반을 저장하지 않아 반 탭에는 안 나오고 전체와 익명 탭에만 나온다
+const ANON_TAB = -1, HALL_TAB = -2;
+const tabName = (c) => (c === HALL_TAB ? "명예의 전당" : c === ANON_TAB ? "익명" : c ? c + "반" : "전체");
+const hall = () => hallRows(S.hall && S.hall.items, S.works, S.hidden, S.reactions);
 const inTab = (w, c) => !c || (c === ANON_TAB ? isAnon(w) : w.cls === c);
 function listWorks() {
-  let list = allWorks().filter((w) => inTab(w, S.cls));
+  const rank = S.cls === HALL_TAB ? new Map(hall().map((r, i) => [r.id, { i, rank: r.rank, tied: r.tied, votes: r.votes }])) : null;
+  let list = rank ? allWorks().filter((w) => rank.has(w.id)).map((w) => ({ ...w, hall: rank.get(w.id) })) : allWorks().filter((w) => inTab(w, S.cls));
   const q = S.query.trim().toLowerCase();
   if (q) list = list.filter((w) => [w.title, artistName(w), w.desc, w.cls ? `${w.cls}반` : ""].some((x) => String(x || "").toLowerCase().includes(q)));
+  if (rank) return list.sort((a, b) => a.hall.i - b.hall.i); // 명예의 전당은 늘 득표순
   const react = (w) => countReactions(S.reactions[w.id]).total;
   // 번호순: 익명 작품은 맨 뒤
   const byNum = (a, b) => isAnon(a) - isAnon(b) || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99);
@@ -279,10 +285,19 @@ function renderChrome() {
     : `${WORKS_PER_STUDENT - n}개 더 올릴 수 있어요. 고치려면 내 작품을 눌러요`;
 
   const list = allWorks();
+  const hallCount = hall().length;
+  if (S.cls === HALL_TAB && !hallCount && S.hall !== undefined && S.works) sessionStorage.setItem("gallery-cls", (S.cls = 0)); // 선생님이 내리면 전체로 돌아간다
+  $(".sort-wrap").hidden = S.cls === HALL_TAB;
   $("#workCount").innerHTML = `${fmt(list.length)}<small>점</small>`;
   $$(".class-tab").forEach((t) => {
     const c = Number(t.dataset.cls);
-    $(".n", t).textContent = list.filter((w) => inTab(w, c)).length;
+    if (c === HALL_TAB && t.hidden === !!hallCount) {
+      // 맨 앞에 탭이 생기면 줄이 옆으로 밀려 안 보일 수 있어, 맨 앞을 보고 있었다면 그 자리를 지킨다
+      const box = $("#classTabs"), atStart = box.scrollLeft < 2;
+      t.hidden = !hallCount;
+      if (atStart) box.scrollLeft = 0;
+    }
+    $(".n", t).textContent = c === HALL_TAB ? "" : list.filter((w) => inTab(w, c)).length;
     t.setAttribute("aria-selected", String(c === S.cls));
     t.tabIndex = c === S.cls ? 0 : -1;
   });
@@ -290,9 +305,9 @@ function renderChrome() {
 
 function buildTabs() {
   const box = $("#classTabs");
-  const items = [0, ANON_TAB, ...Array.from({ length: CLASS_COUNT }, (_, i) => i + 1)];
+  const items = [HALL_TAB, 0, ANON_TAB, ...Array.from({ length: CLASS_COUNT }, (_, i) => i + 1)];
   box.innerHTML = items.map((c) =>
-    `<button type="button" role="tab" class="class-tab" data-cls="${c}" aria-selected="${c === S.cls}" aria-controls="grid">${tabName(c)}<span class="n num"></span></button>`).join("");
+    `<button type="button" role="tab" class="class-tab" data-cls="${c}" aria-selected="${c === S.cls}" aria-controls="grid" ${c === HALL_TAB ? "hidden" : ""}>${c === HALL_TAB ? ICON.starFill : ""}${tabName(c)}<span class="n num"></span></button>`).join("");
 }
 $("#classTabs").addEventListener("click", (e) => {
   const t = e.target.closest(".class-tab");
@@ -304,7 +319,7 @@ $("#classTabs").addEventListener("click", (e) => {
 });
 $("#classTabs").addEventListener("keydown", (e) => {
   if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-  const tabs = $$(".class-tab");
+  const tabs = $$(".class-tab").filter((t) => !t.hidden);
   const i = tabs.indexOf(document.activeElement);
   const next = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
   next.focus();
@@ -356,7 +371,7 @@ function cardLabel(w, c, voted, mine, no) {
       ${S.hidden[w.id] ? `<span class="tag tag--hidden">선생님이 가린 작품</span>` : ""}</div>
     <h3 class="work-title">${esc(w.title)}</h3>
     <p class="work-artist">${esc(artistName(w))}</p>
-    <p class="work-meta"><span>${ICON.heart}<span class="sr-only">반응</span>${fmt(c.total)}</span><span>${ICON.comment}<span class="sr-only">댓글</span>${fmt(commentCount(w.id))}</span></p>`;
+    <p class="work-meta">${w.hall ? `<span class="hall-votes">${ICON.starFill}${fmt(w.hall.votes)}표</span>` : ""}<span>${ICON.heart}<span class="sr-only">반응</span>${fmt(c.total)}</span><span>${ICON.comment}<span class="sr-only">댓글</span>${fmt(commentCount(w.id))}</span></p>`;
 }
 
 function renderGrid() {
@@ -365,7 +380,9 @@ function renderGrid() {
   const list = listWorks();
   const total = allWorks().length;
   const q = S.query.trim();
-  $("#resultLine").textContent = q || S.cls
+  $("#resultLine").textContent = S.cls === HALL_TAB && !q
+    ? `투표를 많이 받은 작품 ${list.length}점이에요. ${clockText((S.hall && S.hall.at) || 0)} 기준`
+    : q || S.cls
     ? `${S.cls ? tabName(S.cls) + " " : ""}${q ? `'${q}' 찾은 ` : ""}작품 ${list.length}점`
     : `작품 ${total}점`;
   if (unseenClassOnly()) $("#resultLine").insertAdjacentHTML("beforeend",
@@ -390,17 +407,22 @@ function renderGrid() {
       el.dataset.id = w.id;
       el.innerHTML = `<button type="button" class="work-open">
         <div class="frame"><div class="thumb"><img alt="" decoding="async"><span class="ph">${ICON.image}썸네일이 없어요</span></div>
+          <span class="frame-rank" hidden></span>
           <span class="frame-tag" hidden>${ICON.starFill}투표함</span></div>
         <div class="label"></div></button>`;
       entry = { el, sig: "", ver: "" };
       cardEls.set(w.id, entry);
     }
     const no = workNo(w, w.id, S.works);
-    const sig = JSON.stringify([w.title, w.name, w.cls, w.num, w.scope, !!w.anon, no, c.total, commentCount(w.id), mine, !!S.hidden[w.id]]);
+    const sig = JSON.stringify([w.title, w.name, w.cls, w.num, w.scope, !!w.anon, no, c.total, commentCount(w.id), mine, !!S.hidden[w.id], w.hall]);
     if (entry.sig !== sig) {
       $(".label", entry.el).innerHTML = cardLabel(w, c, voted, mine, no);
       const who = isAnon(w) ? artistName(w) : `${w.cls}반 ${w.name}`;
-      $(".work-open", entry.el).setAttribute("aria-label", `${who}, ${w.title}${isClassOnly(w) ? ", 우리반만 보는 작품" : ""}${mine ? ", 내 작품" : ""}, 반응 ${c.total}개, 댓글 ${commentCount(w.id)}개`);
+      const rankEl = $(".frame-rank", entry.el);
+      rankEl.hidden = !w.hall;
+      rankEl.className = `frame-rank${w.hall && w.hall.rank <= 3 ? " r" + w.hall.rank : ""}`;
+      rankEl.textContent = w.hall ? `${w.hall.tied ? "공동 " : ""}${w.hall.rank}위` : "";
+      $(".work-open", entry.el).setAttribute("aria-label", `${w.hall ? `${w.hall.tied ? "공동 " : ""}${w.hall.rank}위, ${w.hall.votes}표, ` : ""}${who}, ${w.title}${isClassOnly(w) ? ", 우리반만 보는 작품" : ""}${mine ? ", 내 작품" : ""}, 반응 ${c.total}개, 댓글 ${commentCount(w.id)}개`);
       entry.el.classList.toggle("is-mine", mine);
       entry.sig = sig;
     }

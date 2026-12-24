@@ -213,6 +213,16 @@ export function tallyVotes(votes, works) {
   for (const v of Object.values(votes || {})) for (const w of voteIds(v)) if (works[w]) t[w] = (t[w] || 0) + 1;
   return t;
 }
+/* 명예의 전당: 투표는 본인과 선생님만 읽을 수 있어서, 선생님 관리 화면이 센 표 수만 hall/items/{작품id} 에 공개한다.
+   득표 HALL_TOP 위까지이고, 마지막 순위가 공동이면 함께 넣는다 */
+export const HALL_TOP = 10;
+export function hallRows(items, works, hidden, reactions) {
+  const rows = Object.entries(items || {})
+    .filter(([id, n]) => works && works[id] && !(hidden && hidden[id]) && !isClassOnly(works[id]) && n > 0)
+    .map(([id, votes]) => ({ id, votes, react: countReactions(reactions && reactions[id]).total }))
+    .sort((a, b) => b.votes - a.votes || b.react - a.react || (a.id < b.id ? -1 : 1));
+  return assignRanks(rows, "votes").filter((r) => r.rank <= HALL_TOP);
+}
 /* 작품 id
    - 새 작품: "w" + 무작위 20글자. 계정 id 와 이어지지 않아서, 데이터를 직접 읽어도 누구 작품인지 알 수 없다.
      내 작품 목록은 나만 읽는 mine/{계정id}/{1~3}, 주인 기록은 선생님만 읽는 owners/{작품id} 에 둔다.
