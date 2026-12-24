@@ -149,7 +149,11 @@ function start(user) {
     db.listen("comments", (v) => { S.comments = v || {}; sched(); }, onErr),
     db.listen("votes/" + user.uid, (v) => { S.myVotes = v || {}; sched(); }, onErr),
     db.listen("mine/" + user.uid, (v) => { S.mine = v || {}; sched(); }, onErr),
-    db.listen("hall", (v) => { S.hall = v; sched(); }, (e) => { console.warn("명예의 전당을 읽지 못했어요", e); S.hall = null; sched(); }), // 없어도 전시관은 그대로 열린다
+    db.listen("hall", (v) => {
+      if (S.hall === undefined && v && v.items && S.cls === 0) S.cls = HALL_TAB; // 전시관을 열면 명예의 전당부터 (보던 반이 있으면 그 반)
+      S.hall = v;
+      sched();
+    }, (e) => { console.warn("명예의 전당을 읽지 못했어요", e); S.hall = null; sched(); }), // 없어도 전시관은 그대로 열린다
   ];
 }
 function stop() {
@@ -163,6 +167,8 @@ function stop() {
   S.hall = undefined;
   cardEls.clear();
   $("#grid").innerHTML = "";
+  if ($("#heroHall")) $("#heroHall").innerHTML = "";
+  heroHallSig = "";
 }
 $("#logoutBtn").addEventListener("click", () => auth.signOut());
 
@@ -285,7 +291,8 @@ function renderChrome() {
     : `${WORKS_PER_STUDENT - n}개 더 올릴 수 있어요. 고치려면 내 작품을 눌러요`;
 
   const list = allWorks();
-  const hallCount = hall().length;
+  const hallList = hall(), hallCount = hallList.length;
+  renderHeroHall(hallList);
   if (S.cls === HALL_TAB && !hallCount && S.hall !== undefined && S.works) sessionStorage.setItem("gallery-cls", (S.cls = 0)); // 선생님이 내리면 전체로 돌아간다
   $(".sort-wrap").hidden = S.cls === HALL_TAB;
   $("#workCount").innerHTML = `${fmt(list.length)}<small>점</small>`;
@@ -302,6 +309,44 @@ function renderChrome() {
     t.tabIndex = c === S.cls ? 0 : -1;
   });
 }
+
+// 맨 위 큰 화면의 명예의 전당: 앞에서부터 세 작품을 그림과 함께 크게 보여 준다
+let heroHallSig = "";
+function renderHeroHall(rows) {
+  let box = $("#heroHall");
+  if (!box) {
+    box = document.createElement("section");
+    box.id = "heroHall";
+    box.className = "hero-hall";
+    box.setAttribute("aria-label", "명예의 전당");
+    $(".hero > div").after(box);
+  }
+  const top = rows.slice(0, 3).map((r) => ({ ...r, w: S.works[r.id] }));
+  $(".hero").classList.toggle("has-hall", !!top.length);
+  box.hidden = !top.length;
+  const sig = JSON.stringify([rows.length, top.map(({ id, votes, rank, tied, w }) => [id, votes, rank, tied, w.title, artistName(w), w.cls, w.updatedAt])]);
+  if (sig === heroHallSig) return;
+  heroHallSig = sig;
+  box.innerHTML = `<div class="hall-head"><h2>${ICON.starFill}명예의 전당</h2>
+      <button type="button" class="hall-more" data-hall-more>${rows.length}점 모두 보기${ICON.right}</button></div>
+    <ol class="hall-list">${top.map(({ id, votes, rank, tied, w }) => `<li><button type="button" class="hall-item${rank <= 3 ? " r" + rank : ""}" data-id="${esc(id)}">
+      <span class="frame"><span class="thumb" data-uid="${esc(id)}" data-ver="${esc(w.updatedAt || 0)}"><img alt="" decoding="async"><span class="ph">${ICON.image}썸네일이 없어요</span></span>
+        <span class="frame-rank${rank <= 3 ? " r" + rank : ""}">${tied ? "공동 " : ""}${rank}위</span></span>
+      <span class="hall-text"><strong class="hall-title">${esc(w.title)}</strong>
+        <span class="hall-artist">${isAnon(w) ? esc(artistName(w)) : `${w.cls}반 ${esc(artistName(w))}`}</span>
+        <span class="hall-votes">${ICON.starFill}${fmt(votes)}표</span></span></button></li>`).join("")}</ol>`;
+  $$(".thumb", box).forEach((t) => thumbs.observe(t));
+}
+$(".hero").addEventListener("click", (e) => {
+  const item = e.target.closest(".hall-item");
+  if (item) return openDetail(item.dataset.id);
+  if (!e.target.closest("[data-hall-more]")) return;
+  S.cls = HALL_TAB; S.query = ""; $("#search").value = "";
+  sessionStorage.setItem("gallery-cls", S.cls);
+  renderChrome();
+  renderGrid();
+  $(".toolbar").scrollIntoView({ behavior: "smooth", block: "start" });
+});
 
 function buildTabs() {
   const box = $("#classTabs");
@@ -375,7 +420,7 @@ function cardLabel(w, c, voted, mine, no) {
 }
 
 function renderGrid() {
-  if (!S.works) return;
+  if (!S.works || S.hall === undefined) return; // 명예의 전당이 있는지 알아야 어느 탭부터 보여 줄지 정한다
   const grid = $("#grid");
   const list = listWorks();
   const total = allWorks().length;
