@@ -26,7 +26,7 @@ const S = {
   settings: { ...DEFAULT_SETTINGS },
   banned: parseBannedWords(DEFAULT_SETTINGS.bannedWords),
   works: null, hidden: {}, reactions: {}, comments: {}, myVotes: {}, reports: {},
-  hall: undefined, // 명예의 전당 { at, items: { 작품id: 표 수 } }. 아직 안 받았으면 undefined, 선생님이 껐으면 null
+  hall: undefined, // 명예의 전당 { at, items: { 작품id: 점수 } }. 아직 안 받았으면 undefined, 선생님이 껐으면 null
   mine: {}, // 내 새 작품 자리: { "1": 작품id, ... } (나만 읽을 수 있음)
   cls: Number(sessionStorage.getItem("gallery-cls") || 0),
   sort: sessionStorage.getItem("gallery-sort") || "new",
@@ -297,15 +297,15 @@ function hashRand(id) {
 // 탭: -2 명예의 전당(선생님이 켰을 때만), 0 전체, -1 익명, 1~10 반. 익명 작품은 반을 저장하지 않아 반 탭에는 안 나오고 전체와 익명 탭에만 나온다
 const ANON_TAB = -1, HALL_TAB = -2;
 const tabName = (c) => (c === HALL_TAB ? "명예의 전당" : c === ANON_TAB ? "익명" : c ? c + "반" : "전체");
-// 선생님이 표 수를 비공개로 하면 items 는 표 수가 아니라 순위 점수다. 그때는 순위만 보여 준다
-const hall = () => hallRows(S.hall && S.hall.items, S.works, S.hidden, S.reactions).map((r) => (S.hall.hideVotes ? { ...r, votes: 0 } : r));
+// 선생님이 점수를 비공개로 하면 items 는 진짜 점수가 아니라 순위에 맞춘 수다. 그때는 순위만 보여 준다
+const hall = () => hallRows(S.hall && S.hall.items, S.works, S.hidden, S.reactions).map((r) => (S.hall.hideVotes ? { ...r, score: 0 } : r));
 const inTab = (w, c) => !c || (c === ANON_TAB ? isAnon(w) : w.cls === c);
 function listWorks() {
-  const rank = S.cls === HALL_TAB ? new Map(hall().map((r, i) => [r.id, { i, rank: r.rank, tied: r.tied, votes: r.votes }])) : null;
+  const rank = S.cls === HALL_TAB ? new Map(hall().map((r, i) => [r.id, { i, rank: r.rank, tied: r.tied, score: r.score }])) : null;
   let list = rank ? allWorks().filter((w) => rank.has(w.id)).map((w) => ({ ...w, hall: rank.get(w.id) })) : allWorks().filter((w) => inTab(w, S.cls));
   const q = S.query.trim().toLowerCase();
   if (q) list = list.filter((w) => [w.title, artistName(w), w.desc, w.cls ? `${w.cls}반` : ""].some((x) => String(x || "").toLowerCase().includes(q)));
-  if (rank) return list.sort((a, b) => a.hall.i - b.hall.i); // 명예의 전당은 늘 득표순
+  if (rank) return list.sort((a, b) => a.hall.i - b.hall.i); // 명예의 전당은 늘 점수순
   const react = (w) => countReactions(S.reactions[w.id]).total;
   // 번호순: 익명 작품은 맨 뒤
   const byNum = (a, b) => isAnon(a) - isAnon(b) || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99);
@@ -375,17 +375,17 @@ function renderHeroHall(rows) {
   const top = rows.slice(0, 3).map((r) => ({ ...r, w: S.works[r.id] }));
   $(".hero").classList.toggle("has-hall", !!top.length);
   box.hidden = !top.length;
-  const sig = JSON.stringify([rows.length, top.map(({ id, votes, rank, tied, w }) => [id, votes, rank, tied, w.title, artistName(w), w.cls, w.updatedAt])]);
+  const sig = JSON.stringify([rows.length, top.map(({ id, score, rank, tied, w }) => [id, score, rank, tied, w.title, artistName(w), w.cls, w.updatedAt])]);
   if (sig === heroHallSig) return;
   heroHallSig = sig;
   box.innerHTML = `<div class="hall-head"><h2>${ICON.starFill}명예의 전당</h2>
-      <button type="button" class="hall-more" data-hall-more>${rows.length}점 모두 보기${ICON.right}</button></div>
-    <ol class="hall-list">${top.map(({ id, votes, rank, tied, w }) => `<li><button type="button" class="hall-item${rank <= 3 ? " r" + rank : ""}" data-id="${esc(id)}">
+      <button type="button" class="hall-more" data-hall-more>작품 ${rows.length}개 모두 보기${ICON.right}</button></div>
+    <ol class="hall-list">${top.map(({ id, score, rank, tied, w }) => `<li><button type="button" class="hall-item${rank <= 3 ? " r" + rank : ""}" data-id="${esc(id)}">
       <span class="frame"><span class="thumb" data-uid="${esc(id)}" data-ver="${esc(w.updatedAt || 0)}"><img alt="" decoding="async"><span class="ph">${ICON.image}썸네일이 없어요</span></span>
         <span class="frame-rank${rank <= 3 ? " r" + rank : ""}">${tied ? "공동 " : ""}${rank}위</span></span>
       <span class="hall-text"><strong class="hall-title">${esc(w.title)}</strong>
         <span class="hall-artist">${isAnon(w) ? esc(artistName(w)) : `${w.cls}반 ${esc(artistName(w))}`}</span>
-        ${votes ? `<span class="hall-votes">${ICON.starFill}${fmt(votes)}표</span>` : ""}</span></button></li>`).join("")}</ol>`;
+        ${score ? `<span class="hall-votes">${ICON.starFill}${fmt(score)}점</span>` : ""}</span></button></li>`).join("")}</ol>`;
   $$(".thumb", box).forEach((t) => thumbs.observe(t));
 }
 $(".hero").addEventListener("click", (e) => {
@@ -467,7 +467,7 @@ function cardLabel(w, c, voted, mine, no) {
       ${S.hidden[w.id] ? `<span class="tag tag--hidden">선생님이 가린 작품</span>` : ""}</div>
     <h3 class="work-title">${esc(w.title)}</h3>
     <p class="work-artist">${esc(artistName(w))}</p>
-    <p class="work-meta">${w.hall && w.hall.votes ? `<span class="hall-votes">${ICON.starFill}${fmt(w.hall.votes)}표</span>` : ""}<span>${ICON.heart}<span class="sr-only">반응</span>${fmt(c.total)}</span><span>${ICON.comment}<span class="sr-only">댓글</span>${fmt(commentCount(w.id))}</span></p>`;
+    <p class="work-meta">${w.hall && w.hall.score ? `<span class="hall-votes">${ICON.starFill}${fmt(w.hall.score)}점</span>` : ""}<span>${ICON.heart}<span class="sr-only">반응</span>${fmt(c.total)}</span><span>${ICON.comment}<span class="sr-only">댓글</span>${fmt(commentCount(w.id))}</span></p>`;
 }
 
 function renderGrid() {
@@ -477,7 +477,7 @@ function renderGrid() {
   const total = allWorks().length;
   const q = S.query.trim();
   $("#resultLine").textContent = S.cls === HALL_TAB && !q
-    ? `투표를 많이 받은 작품 ${list.length}점이에요. ${clockText((S.hall && S.hall.at) || 0)} 기준`
+    ? `표와 스티커로 점수를 매긴 작품 ${list.length}개예요. ${clockText((S.hall && S.hall.at) || 0)} 기준`
     : q || S.cls
     ? `${S.cls ? tabName(S.cls) + " " : ""}${q ? `'${q}' 찾은 ` : ""}작품 ${list.length}점`
     : `작품 ${total}점`;
@@ -518,7 +518,7 @@ function renderGrid() {
       rankEl.hidden = !w.hall;
       rankEl.className = `frame-rank${w.hall && w.hall.rank <= 3 ? " r" + w.hall.rank : ""}`;
       rankEl.textContent = w.hall ? `${w.hall.tied ? "공동 " : ""}${w.hall.rank}위` : "";
-      $(".work-open", entry.el).setAttribute("aria-label", `${w.hall ? `${w.hall.tied ? "공동 " : ""}${w.hall.rank}위, ${w.hall.votes ? `${w.hall.votes}표, ` : ""}` : ""}${who}, ${w.title}${isClassOnly(w) ? ", 우리반만 보는 작품" : ""}${mine ? ", 내 작품" : ""}, 반응 ${c.total}개, 댓글 ${commentCount(w.id)}개`);
+      $(".work-open", entry.el).setAttribute("aria-label", `${w.hall ? `${w.hall.tied ? "공동 " : ""}${w.hall.rank}위, ${w.hall.score ? `${w.hall.score}점, ` : ""}` : ""}${who}, ${w.title}${isClassOnly(w) ? ", 우리반만 보는 작품" : ""}${mine ? ", 내 작품" : ""}, 반응 ${c.total}개, 댓글 ${commentCount(w.id)}개`);
       entry.el.classList.toggle("is-mine", mine);
       entry.sig = sig;
     }

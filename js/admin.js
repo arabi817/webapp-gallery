@@ -5,7 +5,7 @@ import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, confirmDialog, parseBannedWords, workNo, clsBadge,
   clockText, countReactions, assignRanks, tallyVotes, createThumbLoader, bindGate, downloadCSV,
   voteIds, isClassOnly, SCOPE_LABEL, normCode, CODE_RE, classCode, cleanUrl, ownerOf, isAnon,
-  isLegacyWorkId, newWorkId, slotIds, SLOT_KEYS, HALL_TOP, hallRows, newGuestKey, guestUrl,
+  isLegacyWorkId, newWorkId, slotIds, SLOT_KEYS, HALL_TOP, hallRows, scoreWorks, newGuestKey, guestUrl,
 } from "./common.js";
 
 mountDemoBanner("예시 모드예요. 이 기기에만 저장되고, 선생님 계정으로 들어가요.");
@@ -239,11 +239,12 @@ $("#wClass").innerHTML = `<option value="0">전체 반</option>` + Array.from({ 
 $("#wClass").addEventListener("change", (e) => { UI.wClass = Number(e.target.value); renderWorks(); });
 $("#wSearch").addEventListener("input", (e) => { UI.wQuery = e.target.value; renderWorks(); });
 
+const scores = () => scoreWorks(D.works, D.votes, D.reactions, ownerUid);
 function workRows() {
-  const tally = tallyVotes(D.votes, D.works);
+  const pts = scores();
   return Object.entries(D.works).map(([id, w]) => {
     const r = countReactions(D.reactions[id]);
-    return { id, ...full(id), react: r, comments: Object.keys(D.comments[id] || {}).length, votes: tally[id] || 0, hidden: !!D.hidden[id], email: acctNote(id), acct: acctFull(id) };
+    return { id, ...full(id), react: r, comments: Object.keys(D.comments[id] || {}).length, ...pts[id], hidden: !!D.hidden[id], email: acctNote(id), acct: acctFull(id) };
   });
 }
 // 우리반만 공개는 2026-12-23 에 없앴다. 그 전에 우리반만으로 올린 작품은 선생님이 익명으로 바꿔 전학년에 건다
@@ -483,45 +484,52 @@ $("#vChips").addEventListener("click", (e) => {
 function rankedRows(cls) {
   let rows = workRows();
   if (cls) rows = rows.filter((r) => r.cls === cls);
-  rows.sort((a, b) => b.votes - a.votes || b.react.total - a.react.total || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
-  return assignRanks(rows, "votes");
+  rows.sort((a, b) => b.score - a.score || b.react.total - a.react.total || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
+  return assignRanks(rows, "score");
 }
-/* 명예의 전당: 켜 두면 학생 전시관에 득표 순위 탭이 생긴다. 누가 투표했는지는 공개하지 않는다.
-   표 수를 비공개로 하면(hideVotes) 표 수 대신 순위 점수(등수가 높을수록 큰 수)만 내보낸다. 학생이 데이터를 직접 읽어도 표 수를 알 수 없다 */
-function hallNow(hide) {
-  const rows = hallRows(tallyVotes(D.votes, D.works), D.works, D.hidden, D.reactions);
-  return Object.fromEntries(rows.map((r) => [r.id, hide ? rows.length - r.rank + 1 : r.votes]));
-}
+/* 명예의 전당: 켜 두면 학생 전시관에 점수 순위 탭이 생긴다. 누가 투표했는지는 공개하지 않는다.
+   점수를 비공개로 하면(hideVotes) 점수 대신 순위에 맞춘 수(등수가 높을수록 큰 수)만 내보낸다. 학생이 데이터를 직접 읽어도 점수를 알 수 없다.
+   스티커는 투표를 닫아도 붙일 수 있어서, 투표를 닫으면 순위를 그때 그대로 멈춘다 */
+const hallItems = (items, hide) => {
+  const rows = hallRows(items, D.works, D.hidden, D.reactions);
+  return Object.fromEntries(rows.map((r) => [r.id, hide ? rows.length - r.rank + 1 : r.score]));
+};
+const hallNow = (hide) => hallItems(Object.fromEntries(Object.entries(scores()).map(([id, s]) => [id, s.score])), hide);
+const hallFrozen = () => !D.settings.votingOpen;
 const hallOn = () => !!(D.hall && D.hall.items);
 const HALL_HIDE_KEY = "gallery-hall-hide-votes"; // 꺼져 있을 때 고른 값은 이 컴퓨터에만 기억한다
 const hallHide = () => (hallOn() ? !!D.hall.hideVotes : localStorage.getItem(HALL_HIDE_KEY) === "1");
 const hallData = (hide) => ({ at: db.TS, items: hallNow(hide), ...(hide ? { hideVotes: true } : {}) });
 const sameItems = (a, b) => { const x = Object.keys(a || {}), y = Object.keys(b || {}); return x.length === y.length && x.every((k) => a[k] === b[k]); };
-const hallReady = () => ["votes", "works", "hidden", "hall"].every((k) => loaded.has(k));
+const hallReady = () => ["settings", "votes", "works", "hidden", "reactions", "owners", "hall"].every((k) => loaded.has(k));
+// 지금 점수로 다시 올린다. 공개/비공개 선택(hideVotes)은 건드리지 않는다. 점수가 있는 작품이 없으면 내린다
+async function hallPush() {
+  const items = hallNow(hallHide());
+  if (sameItems(items, D.hall.items)) return;
+  if (Object.keys(items).length) await db.update({ "hall/at": db.TS, "hall/items": items });
+  else await db.set("hall", null);
+}
 // 관리 화면을 열어 둔 동안 순위가 바뀌면 5초 뒤에 새 순위를 올린다 (투표가 몰려도 한 번만 쓰게)
 function syncHall() {
-  if (hallTimer || !hallReady() || !hallOn() || sameItems(hallNow(hallHide()), D.hall.items)) return;
+  if (hallTimer || !hallReady() || !hallOn() || hallFrozen() || sameItems(hallNow(hallHide()), D.hall.items)) return;
   hallTimer = setTimeout(async () => {
     let wait = 0;
     try {
-      const items = hallNow(hallHide());
-      if (hallReady() && hallOn() && !sameItems(items, D.hall.items)) {
-        // 공개/비공개 선택(hideVotes)은 건드리지 않는다. 표가 모두 취소돼 순위가 없으면 내린다
-        if (Object.keys(items).length) await db.update({ "hall/at": db.TS, "hall/items": items });
-        else await db.set("hall", null);
-      }
+      if (hallReady() && hallOn() && !hallFrozen()) await hallPush();
     } catch (e) { console.error(e); wait = 60000; } // 실패하면 1분 뒤에 다시 해 본다
-    const again = () => { hallTimer = 0; syncHall(); }; // 쓰는 사이에 들어온 투표가 있으면 한 번 더
+    const again = () => { hallTimer = 0; syncHall(); }; // 쓰는 사이에 들어온 투표나 스티커가 있으면 한 번 더
     if (wait) hallTimer = setTimeout(again, wait); else again();
   }, 5000);
 }
 function renderHallBox() {
   const on = hallOn(), hide = hallHide(), focused = document.activeElement && document.activeElement.id;
+  const frozen = on && hallFrozen(), old = frozen && hallReady() && !sameItems(hallNow(hide), D.hall.items);
   $("#hallBox").innerHTML = `<div><strong>명예의 전당 ${on ? "공개 중" : "꺼짐"}</strong>
-      <p>${on ? `작품 ${Object.keys(D.hall.items).length}점, ${clockText(D.hall.at || 0)} 기준이에요. 이 관리 화면을 열어 두면 새 투표가 저절로 반영돼요.`
-        : `켜면 학생 전시관 맨 앞에 득표 ${HALL_TOP}위까지 보여요. 누가 투표했는지는 보이지 않아요.`}</p>
+      <p>${on ? `작품 ${Object.keys(D.hall.items).length}개, ${clockText(D.hall.at || 0)} 기준이에요. ${frozen ? "투표를 닫아서 순위가 멈춰 있어요." : "이 관리 화면을 열어 두면 새 투표와 스티커가 저절로 반영돼요."}`
+        : `켜면 학생 전시관 맨 앞에 점수 ${HALL_TOP}위까지 보여요. 누가 투표했는지는 보이지 않아요.`}</p>
+      ${old ? `<p>아래 표의 지금 점수와 달라요. <button type="button" class="text-btn" id="hallRefresh">지금 점수로 맞추기</button></p>` : ""}
       <label class="hall-votes-row"><input type="checkbox" role="switch" id="hallVotes" ${hide ? "" : "checked"}>
-        <span>표 수 공개 <small>${hide ? "비공개예요. 학생에게는 순위만 보여요" : "공개예요. 학생에게 순위와 표 수가 보여요"}</small></span></label></div>
+        <span>점수 공개 <small>${hide ? "비공개예요. 학생에게는 순위만 보여요" : "공개예요. 학생에게 순위와 점수가 보여요"}</small></span></label></div>
     <button type="button" class="dt-btn dt-btn--s ${on ? "dt-btn--weak" : "dt-btn--primary"}" id="hallBtn">${on ? "학생 화면에서 숨기기" : "학생에게 공개하기"}</button>`;
   if (focused === "hallVotes" || focused === "hallBtn") $("#" + focused).focus({ preventScroll: true });
 }
@@ -532,20 +540,34 @@ $("#hallBox").addEventListener("change", async (e) => {
   try {
     if (hallOn()) {
       e.target.disabled = true;
-      await db.set("hall", hallData(hide));
-      toast(hide ? "표 수를 숨겼어요. 학생에게는 순위만 보여요" : "학생에게 표 수도 보여 줘요");
+      let data = hallData(hide);
+      if (hallFrozen()) {
+        // 멈춘 순위를 지킨다. 비공개일 때는 진짜 점수를 내보내지 않았으니, 다시 공개하려면 지금 점수로 세야 한다
+        if (hide) data = { ...data, at: D.hall.at, items: hallItems(D.hall.items, true) };
+        else if (!sameItems(hallNow(true), D.hall.items) && !(await confirmDialog({
+          title: "지금 점수로 다시 세어 공개할까요?",
+          body: "투표를 닫은 뒤에 붙은 스티커까지 들어가서 순위가 바뀔 수 있어요.",
+          confirmLabel: "다시 세어 공개하기",
+        }))) return renderHallBox();
+      }
+      await db.set("hall", data);
+      toast(hide ? "점수를 숨겼어요. 학생에게는 순위만 보여요" : "학생에게 점수도 보여 줘요");
     }
     localStorage.setItem(HALL_HIDE_KEY, hide ? "1" : "0");
   } catch (err) { writeError(err); }
   renderHallBox();
 });
 $("#hallBox").addEventListener("click", async (e) => {
+  if (e.target.closest("#hallRefresh")) {
+    try { await hallPush(); toast("지금 점수로 순위를 맞췄어요"); } catch (err) { writeError(err); }
+    return;
+  }
   if (!e.target.closest("#hallBtn")) return;
   if (!hallReady()) return toast("투표를 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요");
   try {
     if (hallOn()) { await db.set("hall", null); return toast("명예의 전당을 학생 화면에서 숨겼어요"); }
     const data = hallData(hallHide());
-    if (!Object.keys(data.items).length) return toast("아직 투표가 없어서 공개할 순위가 없어요");
+    if (!Object.keys(data.items).length) return toast("아직 투표나 스티커가 없어서 공개할 순위가 없어요");
     await db.set("hall", data);
     toast("학생 전시관에 명예의 전당을 공개했어요");
   } catch (err) { writeError(err); }
@@ -555,18 +577,18 @@ function renderVotes() {
   const rows = rankedRows(UI.vClass);
   const voters = Object.values(D.votes).filter((v) => v && Object.keys(v).length).length;
   const used = Object.values(tallyVotes(D.votes, D.works)).reduce((a, b) => a + b, 0);
-  $("#vNote").textContent = `투표한 학생 ${voters}명, 쓴 표 ${used}표예요. 표가 같으면 공동 순위로 보여요.` + (UI.vClass ? ` ${UI.vClass}반 작품끼리 비교한 순위예요.` : "");
+  $("#vNote").textContent = `점수는 표 수에 스티커를 붙인 학생 수를 더한 값이에요. 스티커를 여러 개 붙여도 한 학생은 1점이고, 만든 사람이 붙인 스티커는 세지 않아요. 점수가 같으면 공동 순위예요. 지금까지 ${voters}명이 ${used}표를 줬어요.` + (UI.vClass ? ` ${UI.vClass}반 작품끼리 비교한 순위예요.` : "");
   if (!rows.length) {
     $("#vTable").innerHTML = `<tbody><tr><td class="muted" style="height:6rem;text-align:center">${UI.vClass ? UI.vClass + "반 작품이 아직 없어요" : "아직 올라온 작품이 없어요"}</td></tr></tbody>`;
     return;
   }
-  $("#vTable").innerHTML = `<thead><tr><th>순위</th><th>작품</th><th>만든 사람</th><th class="r">득표</th>
+  $("#vTable").innerHTML = `<thead><tr><th>순위</th><th>작품</th><th>만든 사람</th><th class="r">점수</th><th class="r">득표</th><th class="r">스티커 준 학생</th>
     ${REACTIONS.map((x) => `<th class="r">${x.label}</th>`).join("")}<th class="r">반응 합계</th><th class="r">댓글</th></tr></thead>
     <tbody>${rows.map((r) => `<tr>
       <td class="rank">${r.rank}위${r.tied ? "<small>공동</small>" : ""}</td>
       <td class="t" title="${esc(r.title)}">${esc(r.title)}${isClassOnly(r) ? ` <span class="tag tag--scope">우리반만</span>` : ""}${r.hidden ? ` <span class="tag tag--hidden">숨김</span>` : ""}</td>
       <td>${esc(workerText(r))}${anonTag(r)}</td>
-      <td class="r votes">${r.votes}</td>
+      <td class="r votes">${r.score}</td><td class="r">${r.votes}</td><td class="r">${r.cheers}</td>
       ${REACTIONS.map((x) => `<td class="r muted">${r.react[x.key]}</td>`).join("")}
       <td class="r">${r.react.total}</td><td class="r muted">${r.comments}</td></tr>`).join("")}</tbody>`;
 }
@@ -574,8 +596,8 @@ $("#csvBtn").addEventListener("click", () => {
   const overall = rankedRows(0);
   const classRank = {};
   for (let c = 1; c <= CLASS_COUNT; c++) rankedRows(c).forEach((r) => (classRank[r.id] = r.rank));
-  const head = ["전체 순위", "반 순위", "반", "번호", "이름", "익명", "작품 제목", "득표", ...REACTIONS.map((x) => x.label), "반응 합계", "댓글 수", "공개 범위", "숨김", "링크", "입장 정보"];
-  const body = overall.map((r) => [r.rank, classRank[r.id], r.cls, r.num, r.name, isAnon(r) ? "익명" : "", r.title, r.votes, ...REACTIONS.map((x) => r.react[x.key]), r.react.total, r.comments, SCOPE_LABEL[isClassOnly(r) ? "class" : "all"], r.hidden ? "숨김" : "", r.url, r.acct]);
+  const head = ["전체 순위", "반 순위", "반", "번호", "이름", "익명", "작품 제목", "점수", "득표", "스티커 준 학생", ...REACTIONS.map((x) => x.label), "반응 합계", "댓글 수", "공개 범위", "숨김", "링크", "입장 정보"];
+  const body = overall.map((r) => [r.rank, classRank[r.id], r.cls, r.num, r.name, isAnon(r) ? "익명" : "", r.title, r.score, r.votes, r.cheers, ...REACTIONS.map((x) => r.react[x.key]), r.react.total, r.comments, SCOPE_LABEL[isClassOnly(r) ? "class" : "all"], r.hidden ? "숨김" : "", r.url, r.acct]);
   const d = new Date();
   downloadCSV(`웹앱전시관_투표결과_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.csv`, [head, ...body]);
   toast("CSV 파일을 내려받았어요");
@@ -585,7 +607,7 @@ $("#csvBtn").addEventListener("click", () => {
 const SWITCHES = [
   ["submitOpen", "작품 올리기", "학생이 작품을 올리고 고칠 수 있어요"],
   ["commentsOpen", "댓글 쓰기", "학생이 응원 댓글을 남길 수 있어요"],
-  ["votingOpen", "투표", "학생이 작품마다 한 표씩, 개수 제한 없이 투표할 수 있어요"],
+  ["votingOpen", "투표", "학생이 작품마다 한 표씩, 개수 제한 없이 투표할 수 있어요. 끄면 명예의 전당 순위도 멈춰요"],
 ];
 $("#switches").innerHTML = SWITCHES.map(([k, t, s]) => `<label class="switch-row">
   <div><p class="row-title">${t}</p><p class="row-sub" id="sw-${k}-sub">${s}</p></div>
@@ -598,7 +620,9 @@ $("#switches").addEventListener("change", async (e) => {
   try {
     await db.set("settings/" + k, on);
     toast(`${name}${k === "votingOpen" ? "를" : "를"} ${on ? "켰어요" : "껐어요"}`);
-  } catch (err) { e.target.checked = !on; writeError(err); }
+  } catch (err) { e.target.checked = !on; writeError(err); return; }
+  // 투표를 닫는 순간까지의 점수를 명예의 전당에 넣고 멈춘다
+  if (k === "votingOpen" && !on && hallReady() && hallOn()) hallPush().catch(writeError);
 });
 $$('#hideSeg input').forEach((r) => r.addEventListener("change", async () => {
   try { await db.set("settings/reportHideCount", Number(r.value)); toast(`신고 ${r.value}개부터 가려요`); }

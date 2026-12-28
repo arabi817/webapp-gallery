@@ -134,7 +134,7 @@
 
 /* ---------- 투표 결과 표 ---------- */
 .table-wrap { border-radius: var(--r-card); background: var(--surface); }
-.rank-table { width: 100%; min-width: 52rem; border-collapse: collapse; font-size: var(--fs-body); }
+.rank-table { width: 100%; min-width: 60rem; border-collapse: collapse; font-size: var(--fs-body); }
 .rank-table th { position: sticky; top: 0; font-size: var(--fs-caption); font-weight: var(--fw-semibold); color: var(--text-muted); text-align: left; padding: var(--sp-3) var(--sp-3); border-bottom: 1px solid var(--line); background: var(--surface); white-space: nowrap; }
 .rank-table td { padding: 0 var(--sp-3); height: var(--row-h); border-bottom: 1px solid var(--line); white-space: nowrap; }
 .rank-table tr:last-child td { border-bottom: 0; }

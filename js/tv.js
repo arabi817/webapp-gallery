@@ -2,7 +2,7 @@
 import { isDemo, CLASS_COUNT, REACTIONS } from "./config.js";
 import { createBackend } from "./backend.js";
 import {
-  $, $$, esc, fmt, ICON, mountDemoBanner, workNo, clsBadge, countReactions, assignRanks, tallyVotes, isClassOnly,
+  $, $$, esc, fmt, ICON, mountDemoBanner, workNo, clsBadge, countReactions, assignRanks, scoreWorks, ownerOf, isClassOnly,
   createThumbLoader, bindGate, isAnon, artistName, artistLine, workBadge,
 } from "./common.js";
 
@@ -16,7 +16,7 @@ const backend = await createBackend({ demoRole: "teacher" });
 const { db, auth } = backend;
 const thumbs = createThumbLoader(db);
 
-const D = { works: {}, hidden: {}, reactions: {}, votes: {}, settings: {} };
+const D = { works: {}, hidden: {}, reactions: {}, votes: {}, settings: {}, owners: {}, hall: {} };
 const T = {
   cls: Number(localStorage.getItem("tv-cls") || 0),
   speed: Number(localStorage.getItem("tv-speed") || 10),
@@ -34,7 +34,7 @@ bindGate({ backend, gate: $("#gate"), app: $("#app"), requireAdmin: true, onSign
 /* ================= 시작 ================= */
 function start() {
   document.body.classList.add("is-live");
-  const keys = ["works", "hidden", "reactions", "votes", "settings"];
+  const keys = ["works", "hidden", "reactions", "votes", "settings", "owners", "hall"];
   unsubs = keys.map((k) => db.listen(k, (v) => {
     D[k] = v || {};
     if (k === "works") T.loaded = true;
@@ -208,7 +208,7 @@ function renderBoard() {
   const vs = $("#voteState");
   vs.className = "vote-state" + (open ? "" : " is-off");
   vs.innerHTML = `<i aria-hidden="true"></i>${open ? "투표 중" : "투표 마감"}`;
-  $("#boardTitle").textContent = T.cls ? `${T.cls}반 투표 TOP 10` : "실시간 투표 TOP 10";
+  $("#boardTitle").textContent = `${T.cls ? T.cls + "반 " : ""}투표 + 스티커 TOP 10`;
   if (!$("#hideRankBtn").innerHTML) $("#hideRankBtn").innerHTML = T.hideRank ? `${ICON.eye}순위 공개하기` : `${ICON.eyeOff}순위 가리기`;
 
   const voters = Object.values(D.votes || {}).filter((v) => v && Object.keys(v).length).length;
@@ -217,24 +217,26 @@ function renderBoard() {
     ol.innerHTML = `<li class="rank-hidden">${ICON.lock}<strong>순위는 발표 때 공개해요</strong><span>지금까지 ${fmt(voters)}명이 투표했어요</span></li>`;
     return;
   }
-  const tally = tallyVotes(D.votes, D.works);
+  // 투표를 닫으면 전체 순위는 명예의 전당에 멈춰 둔 점수를 쓴다 (학생 화면과 같게)
+  const frozen = !open && !T.cls && D.hall.items && !D.hall.hideVotes;
+  const pts = scoreWorks(D.works, D.votes, D.reactions, (id) => D.owners[id] || ownerOf(id));
   let rows = Object.entries(D.works || {})
     .filter(([id, w]) => !D.hidden[id] && (!isClassOnly(w) || w.cls === T.cls))
-    .map(([id, w]) => ({ id, ...w, votes: tally[id] || 0, react: countReactions(D.reactions[id]).total }));
+    .map(([id, w]) => ({ id, ...w, score: frozen ? D.hall.items[id] || 0 : pts[id].score, react: countReactions(D.reactions[id]).total }));
   if (T.cls) rows = rows.filter((r) => r.cls === T.cls);
-  rows = rows.filter((r) => r.votes > 0).sort((a, b) => b.votes - a.votes || b.react - a.react || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
-  assignRanks(rows, "votes");
+  rows = rows.filter((r) => r.score > 0).sort((a, b) => b.score - a.score || b.react - a.react || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
+  assignRanks(rows, "score");
   rows = rows.filter((r) => r.rank <= 10).slice(0, 10);
   if (!rows.length) {
-    ol.innerHTML = `<li class="rank-empty">아직 투표가 없어요. 첫 표를 기다리고 있어요.</li>`;
+    ol.innerHTML = `<li class="rank-empty">아직 점수가 없어요. 첫 투표와 스티커를 기다리고 있어요.</li>`;
     return;
   }
-  const max = rows[0].votes || 1;
+  const max = rows[0].score || 1;
   ol.innerHTML = rows.map((r) => `<li class="rank-item ${r.rank <= 3 ? "top" : ""}">
       <span class="medal ${r.rank <= 3 ? "r" + r.rank : ""}" aria-label="${r.rank}위${r.tied ? " 공동" : ""}">${r.rank}</span>
       <span class="rank-name">${esc(r.title)}<small>${isAnon(r) ? esc(artistName(r)) : `${r.cls}반 ${esc(r.name)}`}</small></span>
-      <span class="rank-votes">${r.votes}<small>표</small></span>
-      <span class="rank-bar"><i style="width:${Math.max(4, Math.round((r.votes / max) * 100))}%"></i></span>
+      <span class="rank-votes">${r.score}<small>점</small></span>
+      <span class="rank-bar"><i style="width:${Math.max(4, Math.round((r.score / max) * 100))}%"></i></span>
     </li>`).join("");
 }
 
