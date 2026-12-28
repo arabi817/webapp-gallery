@@ -182,6 +182,7 @@ dialog.sheet.qr-sheet { max-width: 40rem; }
 .hall-head h2 .ic { width: 1.25rem; height: 1.25rem; color: #d99a12; }
 .hall-more { display: inline-flex; align-items: center; gap: 2px; min-height: 2.75rem; padding: 0 0.5rem; border: 0; background: none; font: inherit; font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--accent-text); white-space: nowrap; cursor: pointer; }
 .hall-more .ic { width: 1rem; height: 1rem; }
+.hall-rule { margin: calc(var(--sp-2) * -1) 0 var(--sp-3); font-size: var(--fs-small); color: var(--text); }
 .hall-list { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .hall-list > li { min-width: 0; }
 .hall-item {
@@ -396,6 +397,9 @@ dialog::backdrop { background: rgba(20, 16, 36, 0.48); }
 }
 /* 선생님 구경 주소로 들어온 화면: 보기 전용 */
 .is-guest :is(.hero-actions, .vote-left, .status-line, .qr-btn, #dVote, .comment-form, .comment-note, .comment .act) { display: none; }
+.guest-note { display: flex; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-4) 0 0; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-card); background: var(--accent-weak); color: var(--text-strong); }
+.guest-note[hidden] { display: none; }
+.guest-note .ic { flex: none; width: 1.25rem; height: 1.25rem; margin-top: 0.15em; color: var(--accent-text); }
 .is-guest .detail-actions { grid-template-columns: minmax(0, 1fr); }
 .is-guest .sticker:disabled { opacity: 1; cursor: default; }
 @media (min-width: 744px) {

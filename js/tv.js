@@ -32,18 +32,20 @@ let unsubs = [];
 bindGate({ backend, gate: $("#gate"), app: $("#app"), requireAdmin: true, onSignedIn: start, onSignedOut: stop });
 
 /* ================= 시작 ================= */
+const got = new Set(); // 받은 자료. 점수 비공개인지 알기 전에 점수가 비치지 않게 순위판은 다 받은 뒤에 그린다
 function start() {
   document.body.classList.add("is-live");
   const keys = ["works", "hidden", "reactions", "votes", "settings", "owners", "hall"];
   unsubs = keys.map((k) => db.listen(k, (v) => {
     D[k] = v || {};
+    got.add(k);
     if (k === "works") T.loaded = true;
     schedule();
   }, (e) => console.error(e)));
   makeQR();
   requestAnimationFrame(loop);
 }
-function stop() { unsubs.forEach((u) => u && u()); unsubs = []; }
+function stop() { unsubs.forEach((u) => u && u()); unsubs = []; got.clear(); }
 
 let raf = 0;
 function schedule() {
@@ -107,7 +109,7 @@ function renderSlide(animate) {
         ${w.desc ? `<p class="slide-desc">${esc(w.desc)}</p>` : ""}
       </div>
       <div class="slide-react">
-        <div class="total">${fmt(r.total)}<small>반응</small></div>
+        <div class="total">${fmt(r.total)}<small>스티커</small></div>
         <div class="kinds">${REACTIONS.map((x) => `<span>${ICON[x.key]}<span class="sr-only">${x.label}</span>${r[x.key]}</span>`).join("")}</div>
       </div>`;
     if (changedWork) {
@@ -213,12 +215,16 @@ function renderBoard() {
 
   const voters = Object.values(D.votes || {}).filter((v) => v && Object.keys(v).length).length;
   const ol = $("#rankList");
+  ol.className = "rank-list";
+  if (!["works", "hidden", "reactions", "votes", "settings", "owners", "hall"].every((k) => got.has(k))) { ol.innerHTML = ""; return; }
   if (T.hideRank) {
     ol.innerHTML = `<li class="rank-hidden">${ICON.lock}<strong>순위는 발표 때 공개해요</strong><span>지금까지 ${fmt(voters)}명이 투표했어요</span></li>`;
     return;
   }
   // 투표를 닫으면 전체 순위는 명예의 전당에 멈춰 둔 점수를 쓴다 (학생 화면과 같게)
-  const frozen = !open && !T.cls && D.hall.items && !D.hall.hideVotes;
+  // 점수를 비공개로 했으면 TV 에도 순위만 보여 준다 (그때 hall/items 는 점수가 아니라 순위에 맞춘 수다)
+  const hide = !!(D.hall.items && D.hall.hideVotes);
+  const frozen = !open && !T.cls && D.hall.items;
   const pts = scoreWorks(D.works, D.votes, D.reactions, (id) => D.owners[id] || ownerOf(id));
   let rows = Object.entries(D.works || {})
     .filter(([id, w]) => !D.hidden[id] && (!isClassOnly(w) || w.cls === T.cls))
@@ -226,19 +232,41 @@ function renderBoard() {
   if (T.cls) rows = rows.filter((r) => r.cls === T.cls);
   rows = rows.filter((r) => r.score > 0).sort((a, b) => b.score - a.score || b.react - a.react || (a.cls || 99) - (b.cls || 99) || (a.num || 99) - (b.num || 99));
   assignRanks(rows, "score");
-  rows = rows.filter((r) => r.rank <= 10).slice(0, 10);
+  rows = rows.filter((r) => r.rank <= 10); // 10위가 공동이면 함께 보여 준다 (학생 화면과 같게)
   if (!rows.length) {
     ol.innerHTML = `<li class="rank-empty">아직 점수가 없어요. 첫 투표와 스티커를 기다리고 있어요.</li>`;
     return;
   }
   const max = rows[0].score || 1;
+  ol.classList.toggle("is-hide", hide);
   ol.innerHTML = rows.map((r) => `<li class="rank-item ${r.rank <= 3 ? "top" : ""}">
       <span class="medal ${r.rank <= 3 ? "r" + r.rank : ""}" aria-label="${r.rank}위${r.tied ? " 공동" : ""}">${r.rank}</span>
       <span class="rank-name">${esc(r.title)}<small>${isAnon(r) ? esc(artistName(r)) : `${r.cls}반 ${esc(r.name)}`}</small></span>
-      <span class="rank-votes">${r.score}<small>점</small></span>
-      <span class="rank-bar"><i style="width:${Math.max(4, Math.round((r.score / max) * 100))}%"></i></span>
+      ${hide ? "" : `<span class="rank-votes">${r.score}<small>점</small></span>
+      <span class="rank-bar"><i style="width:${Math.max(4, Math.round((r.score / max) * 100))}%"></i></span>`}
     </li>`).join("");
+  fitBoard(ol);
 }
+// 자리가 모자라면 먼저 촘촘하게 놓고, 그래도 넘치면 아래 작품을 빼고 몇 개가 더 있는지 적는다
+function fitBoard(ol) {
+  const over = () => ol.scrollHeight > ol.clientHeight + 1 && getComputedStyle(ol).overflowY === "hidden";
+  if (!over()) return;
+  ol.classList.add("is-dense");
+  if (!over()) return;
+  const more = document.createElement("li");
+  more.className = "rank-more";
+  ol.append(more);
+  const cut = [];
+  do {
+    const li = more.previousElementSibling;
+    cut.push($(".medal", li).textContent);
+    li.remove();
+    const tied = cut.every((n) => n === cut[0]) && $(".medal", more.previousElementSibling).textContent === cut[0];
+    more.textContent = `${tied ? `공동 ${cut[0]}위 ` : ""}작품 ${cut.length}개가 더 있어요`;
+  } while (over() && ol.children.length > 2);
+}
+let fitTimer = 0;
+addEventListener("resize", () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (!$("#app").hidden) renderBoard(); }, 150); });
 
 /* ================= 학생 접속 QR ================= */
 function makeQR() {

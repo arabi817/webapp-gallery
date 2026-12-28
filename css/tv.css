@@ -79,6 +79,12 @@ body.tv.is-live .tv-app { flex: 1 1 auto; min-height: 0; height: auto; }
 .rank-bar { grid-area: bar; height: clamp(6px, 0.8vh, 10px); border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
 .rank-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur-slow) var(--ease); }
 .rank-item.top .rank-bar i { background: color-mix(in oklch, var(--accent) 60%, #f4b8d0); }
+.rank-list.is-hide .rank-item { grid-template-areas: "medal name name"; }
+.rank-list.is-dense { gap: 0.3rem; }
+.rank-list.is-dense .rank-bar { display: none; }
+.rank-list.is-dense .rank-item { grid-template-areas: "medal name votes"; }
+.rank-list.is-dense.is-hide .rank-item { grid-template-areas: "medal name name"; }
+.rank-more { color: var(--text); font-weight: 600; font-size: clamp(0.875rem, 1vw, 1.125rem); text-align: center; }
 .rank-hidden { display: grid; place-content: center; justify-items: center; gap: 0.75rem; text-align: center; color: var(--text-muted); font-size: clamp(1rem, 1.2vw, 1.375rem); }
 .rank-hidden .ic { width: 3rem; height: 3rem; color: var(--text-muted); }
 .rank-hidden strong { font-size: clamp(1.25rem, 1.6vw, 1.75rem); color: var(--text-strong); font-weight: 700; }

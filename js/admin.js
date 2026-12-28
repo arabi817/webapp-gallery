@@ -135,7 +135,7 @@ function renderSummary() {
   let reactions = 0;
   for (const w of Object.keys(D.works)) reactions += countReactions(D.reactions[w]).total;
   $("#summaryText").innerHTML =
-    `작품 ${fmt(works)}점${hiddenN ? `(숨김 ${hiddenN}점)` : ""}, 댓글 ${fmt(comments.length)}개, 반응 ${fmt(reactions)}개가 모였어요.` +
+    `작품 ${fmt(works)}개${hiddenN ? `(숨김 ${hiddenN}개)` : ""}, 댓글 ${fmt(comments.length)}개, 반응 ${fmt(reactions)}개가 모였어요.` +
     (reported ? ` <span class="warn">신고된 댓글 ${reported}개</span>를 확인해 주세요.` : "") +
     (Object.keys(codeMap()).length ? "" : ` <span class="warn">학생 입장 코드</span>를 아직 정하지 않았어요. 운영 설정에서 정해 주세요.`);
   $("#tabDot").hidden = !reported;
@@ -533,6 +533,13 @@ function renderHallBox() {
     <button type="button" class="dt-btn dt-btn--s ${on ? "dt-btn--weak" : "dt-btn--primary"}" id="hallBtn">${on ? "학생 화면에서 숨기기" : "학생에게 공개하기"}</button>`;
   if (focused === "hallVotes" || focused === "hallBtn") $("#" + focused).focus({ preventScroll: true });
 }
+// 투표를 닫을 때의 점수는 공개 중인 명예의 전당에만 남는다. 꺼져 있었거나 점수를 숨겼으면 지금 점수로 다시 센다
+const NO_HALL = "아직 투표나 스티커가 없어서 공개할 순위가 없어요";
+const confirmRecount = () => confirmDialog({
+  title: "지금 점수로 순위를 다시 세어 공개할까요?",
+  body: "투표를 닫은 뒤에 붙은 스티커까지 들어가서, 닫을 때와 점수나 순위가 다를 수 있어요.",
+  confirmLabel: "지금 점수로 공개하기",
+});
 $("#hallBox").addEventListener("change", async (e) => {
   if (e.target.id !== "hallVotes") return;
   const hide = !e.target.checked;
@@ -544,11 +551,9 @@ $("#hallBox").addEventListener("change", async (e) => {
       if (hallFrozen()) {
         // 멈춘 순위를 지킨다. 비공개일 때는 진짜 점수를 내보내지 않았으니, 다시 공개하려면 지금 점수로 세야 한다
         if (hide) data = { ...data, at: D.hall.at, items: hallItems(D.hall.items, true) };
-        else if (!sameItems(hallNow(true), D.hall.items) && !(await confirmDialog({
-          title: "지금 점수로 다시 세어 공개할까요?",
-          body: "투표를 닫은 뒤에 붙은 스티커까지 들어가서 순위가 바뀔 수 있어요.",
-          confirmLabel: "다시 세어 공개하기",
-        }))) return renderHallBox();
+        else if (!(await confirmRecount())) return renderHallBox();
+        else data = hallData(false); // 물어보는 사이에 바뀐 점수까지 넣는다
+        if (!Object.keys(data.items).length) { renderHallBox(); return toast(NO_HALL); }
       }
       await db.set("hall", data);
       toast(hide ? "점수를 숨겼어요. 학생에게는 순위만 보여요" : "학생에게 점수도 보여 줘요");
@@ -566,8 +571,10 @@ $("#hallBox").addEventListener("click", async (e) => {
   if (!hallReady()) return toast("투표를 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요");
   try {
     if (hallOn()) { await db.set("hall", null); return toast("명예의 전당을 학생 화면에서 숨겼어요"); }
+    if (!Object.keys(hallNow(hallHide())).length) return toast(NO_HALL);
+    if (hallFrozen() && !(await confirmRecount())) return;
     const data = hallData(hallHide());
-    if (!Object.keys(data.items).length) return toast("아직 투표나 스티커가 없어서 공개할 순위가 없어요");
+    if (!Object.keys(data.items).length) return toast(NO_HALL);
     await db.set("hall", data);
     toast("학생 전시관에 명예의 전당을 공개했어요");
   } catch (err) { writeError(err); }

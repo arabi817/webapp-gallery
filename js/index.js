@@ -45,10 +45,11 @@ const gate = $("#gate"), appEl = $("#app"), gateErr = $("[data-gate-error]");
 let current = null, joining = false;
 /* 선생님 구경 주소(#teacher=열쇠): 입장 코드 없이 보기 전용으로 들어온다. 쓰기는 규칙이 막는다.
    열쇠는 주소창에 남기지 않는다 (교실 화면에 비치지 않게). 한 번 들어온 기기는 다음부터 열쇠 없이 들어온다 */
-const GUEST_HASH = /^#teacher=([A-Za-z0-9]{20})$/;
+// 메신저를 거치면 = 가 %3D 로 바뀌거나 끝에 마침표, 괄호가 붙기도 해서 그것까지 받아 준다
+const GUEST_HASH = /^#teacher(?:=|%3D)([A-Za-z0-9]{20})(?![A-Za-z0-9])/i;
 const GUEST_GONE = "이 구경 주소는 이제 쓸 수 없어요. 전시관을 맡은 선생님께 새 주소를 받아 주세요.";
 let guestKey = (location.hash.match(GUEST_HASH) || [])[1] || "";
-let gateMsg = location.hash.startsWith("#teacher=") && !guestKey ? "선생님 구경 주소가 중간에 잘렸어요. 받은 주소를 끝까지 복사해서 다시 열어 주세요." : "";
+let gateMsg = /^#teacher/i.test(location.hash) && !guestKey ? "선생님 구경 주소가 잘렸거나 바뀌었어요. 받은 주소를 처음부터 끝까지 복사해서 다시 열어 주세요." : "";
 if (guestKey) history.replaceState(null, "", location.pathname + location.search);
 addEventListener("hashchange", () => { if (GUEST_HASH.test(location.hash)) location.reload(); });
 const denied = (e) => /permission/i.test(String((e && (e.code || e.message)) || ""));
@@ -86,6 +87,8 @@ function enter(user, member, guest = false) {
   $("#logoutBtn").textContent = guest ? "나가기" : "로그아웃";
   $("#meChip").hidden = !S.member && !guest;
   $("#meChip").textContent = guest ? "선생님 구경용" : S.member ? `${S.member.cls}반 ${S.member.num}번 ${S.member.name}` : "";
+  $("#guestNote").hidden = !guest;
+  $("#guestNote").innerHTML = guest ? `${ICON.eye}<span><strong>선생님 구경 화면이에요.</strong> 작품을 보기만 할 수 있어요. 투표, 스티커, 댓글은 학생만 해요.</span>` : "";
   $(".hero-lead").textContent = guest ? HERO_LEAD_GUEST : HERO_LEAD;
   start(user);
 }
@@ -346,7 +349,7 @@ function renderChrome() {
   renderHeroHall(hallList);
   if (S.cls === HALL_TAB && !hallCount && S.hall !== undefined && S.works) sessionStorage.setItem("gallery-cls", (S.cls = 0)); // 선생님이 내리면 전체로 돌아간다
   $(".sort-wrap").hidden = S.cls === HALL_TAB;
-  $("#workCount").innerHTML = `${fmt(list.length)}<small>점</small>`;
+  $("#workCount").innerHTML = `${fmt(list.length)}<small>개</small>`;
   $$(".class-tab").forEach((t) => {
     const c = Number(t.dataset.cls);
     if (c === HALL_TAB && t.hidden === !!hallCount) {
@@ -361,6 +364,8 @@ function renderChrome() {
   });
 }
 
+// 점수를 비공개로 하면 점수라는 말 없이 순위 기준만 알려 준다
+const hallRule = () => (S.hall && S.hall.hideVotes ? "투표 수와 스티커를 붙인 학생 수를 더해서 순위를 매겨요" : "점수 = 투표 수 + 스티커를 붙인 학생 수");
 // 맨 위 큰 화면의 명예의 전당: 앞에서부터 세 작품을 그림과 함께 크게 보여 준다
 let heroHallSig = "";
 function renderHeroHall(rows) {
@@ -375,11 +380,12 @@ function renderHeroHall(rows) {
   const top = rows.slice(0, 3).map((r) => ({ ...r, w: S.works[r.id] }));
   $(".hero").classList.toggle("has-hall", !!top.length);
   box.hidden = !top.length;
-  const sig = JSON.stringify([rows.length, top.map(({ id, score, rank, tied, w }) => [id, score, rank, tied, w.title, artistName(w), w.cls, w.updatedAt])]);
+  const sig = JSON.stringify([rows.length, hallRule(), top.map(({ id, score, rank, tied, w }) => [id, score, rank, tied, w.title, artistName(w), w.cls, w.updatedAt])]);
   if (sig === heroHallSig) return;
   heroHallSig = sig;
   box.innerHTML = `<div class="hall-head"><h2>${ICON.starFill}명예의 전당</h2>
       <button type="button" class="hall-more" data-hall-more>작품 ${rows.length}개 모두 보기${ICON.right}</button></div>
+    <p class="hall-rule">${hallRule()}</p>
     <ol class="hall-list">${top.map(({ id, score, rank, tied, w }) => `<li><button type="button" class="hall-item${rank <= 3 ? " r" + rank : ""}" data-id="${esc(id)}">
       <span class="frame"><span class="thumb" data-uid="${esc(id)}" data-ver="${esc(w.updatedAt || 0)}"><img alt="" decoding="async"><span class="ph">${ICON.image}썸네일이 없어요</span></span>
         <span class="frame-rank${rank <= 3 ? " r" + rank : ""}">${tied ? "공동 " : ""}${rank}위</span></span>
@@ -477,10 +483,10 @@ function renderGrid() {
   const total = allWorks().length;
   const q = S.query.trim();
   $("#resultLine").textContent = S.cls === HALL_TAB && !q
-    ? `표와 스티커로 점수를 매긴 작품 ${list.length}개예요. ${clockText((S.hall && S.hall.at) || 0)} 기준`
+    ? `작품 ${list.length}개, ${clockText((S.hall && S.hall.at) || 0)} 기준이에요. ${hallRule()} (여러 개 붙여도 한 명, 만든 사람은 빼고 세요)`
     : q || S.cls
-    ? `${S.cls ? tabName(S.cls) + " " : ""}${q ? `'${q}' 찾은 ` : ""}작품 ${list.length}점`
-    : `작품 ${total}점`;
+    ? `${S.cls ? tabName(S.cls) + " " : ""}${q ? `'${q}' 찾은 ` : ""}작품 ${list.length}개`
+    : `작품 ${total}개`;
   if (unseenClassOnly()) $("#resultLine").insertAdjacentHTML("beforeend",
     `<span class="result-note">${ICON.lock}우리반만 보이게 한 작품도 있어요. 내 작품을 올리면 우리 반 작품을 모두 볼 수 있어요</span>`);
 
