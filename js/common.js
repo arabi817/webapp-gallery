@@ -233,6 +233,9 @@ export function newWorkId() {
   const bytes = crypto.getRandomValues(new Uint8Array(20));
   return "w" + Array.from(bytes, (b) => abc[b % abc.length]).join("");
 }
+/* 선생님 구경 주소: 전시관 주소 끝에 #teacher=열쇠. 열쇠는 secret/guestKey 에 있고, 맞는 열쇠를 낸 기기만 보기 전용으로 들어온다 */
+export const newGuestKey = () => newWorkId().slice(1);
+export const guestUrl = (key) => new URL("./#teacher=" + key, location.href).href;
 export const isLegacyWorkId = (id) => !WORK_ID_RE.test(String(id || ""));
 export const slotIds = (uid) => Array.from({ length: WORKS_PER_STUDENT }, (_, i) => (i ? `${uid}_${i + 1}` : String(uid)));
 export const SLOT_KEYS = Array.from({ length: WORKS_PER_STUDENT }, (_, i) => String(i + 1));

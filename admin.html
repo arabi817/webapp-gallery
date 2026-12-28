@@ -122,6 +122,25 @@
             </div>
           </div>
 
+          <h2 class="group-title">선생님 구경 주소</h2>
+          <div class="card card-pad">
+            <div class="row-line">
+              <div><p class="row-title">다른 선생님이 입장 코드 없이 구경해요 <span class="row-sub num" id="guestCount"></span></p>
+                <p class="row-sub">이 주소로 들어오면 작품을 보기만 할 수 있어요. 투표, 스티커, 댓글, 작품 올리기는 못 해요.</p>
+                <p class="row-sub">주소를 아는 사람은 누구나 학생 이름과 작품을 볼 수 있어요. 교직원에게만 보내 주세요.</p></div>
+              <button type="button" class="dt-btn dt-btn--primary dt-btn--s" id="guestMake">구경 주소 만들기</button>
+            </div>
+            <div class="guest-on" id="guestOn" hidden>
+              <input id="guestUrl" readonly aria-label="선생님 구경 주소">
+              <div class="btn-row">
+                <button type="button" class="dt-btn dt-btn--weak dt-btn--s" id="guestOff">주소 없애기</button>
+                <button type="button" class="dt-btn dt-btn--weak dt-btn--s" id="guestNew">새 주소로 바꾸기</button>
+                <span class="spacer"></span>
+                <button type="button" class="dt-btn dt-btn--primary dt-btn--s" id="guestCopy">주소 복사하기</button>
+              </div>
+            </div>
+          </div>
+
           <h2 class="group-title">운영 스위치</h2>
           <div class="card" id="switches"></div>
 

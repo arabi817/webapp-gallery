@@ -5,7 +5,7 @@ import {
   $, $$, esc, fmt, ICON, mountDemoBanner, toast, confirmDialog, parseBannedWords, workNo, clsBadge,
   clockText, countReactions, assignRanks, tallyVotes, createThumbLoader, bindGate, downloadCSV,
   voteIds, isClassOnly, SCOPE_LABEL, normCode, CODE_RE, classCode, cleanUrl, ownerOf, isAnon,
-  isLegacyWorkId, newWorkId, slotIds, SLOT_KEYS, HALL_TOP, hallRows,
+  isLegacyWorkId, newWorkId, slotIds, SLOT_KEYS, HALL_TOP, hallRows, newGuestKey, guestUrl,
 } from "./common.js";
 
 mountDemoBanner("예시 모드예요. 이 기기에만 저장되고, 선생님 계정으로 들어가요.");
@@ -18,7 +18,7 @@ const backend = await createBackend({ demoRole: "teacher" });
 const { db, auth } = backend;
 const thumbs = createThumbLoader(db);
 
-const D = { settings: null, secret: {}, members: {}, users: {}, works: {}, hidden: {}, reactions: {}, votes: {}, comments: {}, reports: {}, owners: {}, authors: {}, mine: {}, hall: null };
+const D = { settings: null, secret: {}, members: {}, users: {}, works: {}, hidden: {}, reactions: {}, votes: {}, comments: {}, reports: {}, owners: {}, authors: {}, mine: {}, hall: null, guests: {} };
 const loaded = new Set(); // 한 번이라도 받아 온 데이터
 let hallTimer = 0; // 명예의 전당 새 순위 올리기 예약
 const UI = {
@@ -45,7 +45,7 @@ async function start(user) {
     console.error(e);
     toast("설정을 불러오지 못했어요. 보안 규칙의 관리자 이메일을 확인해 주세요");
   }
-  const keys = ["settings", "secret", "members", "users", "works", "hidden", "reactions", "votes", "comments", "reports", "owners", "authors", "mine", "hall"];
+  const keys = ["settings", "secret", "members", "users", "works", "hidden", "reactions", "votes", "comments", "reports", "owners", "authors", "mine", "hall", "guests"];
   // syncHall 은 이 창이 가려져 있어도 돌아야 해서 화면 그리기(schedule)와 따로 부른다
   unsubs = keys.map((k) => db.listen(k, (v) => { loaded.add(k); D[k] = k === "settings" ? { ...DEFAULT_SETTINGS, ...(v || {}) } : v || {}; schedule(); syncHall(); },
     (e) => { console.error(e); $("#summaryText").textContent = "데이터를 불러오지 못했어요. 보안 규칙에 선생님 이메일이 들어 있는지 확인해 주세요."; }));
@@ -528,6 +528,7 @@ function renderHallBox() {
 $("#hallBox").addEventListener("change", async (e) => {
   if (e.target.id !== "hallVotes") return;
   const hide = !e.target.checked;
+  if (!hallReady()) { renderHallBox(); return toast("투표를 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요"); }
   try {
     if (hallOn()) {
       e.target.disabled = true;
@@ -540,6 +541,7 @@ $("#hallBox").addEventListener("change", async (e) => {
 });
 $("#hallBox").addEventListener("click", async (e) => {
   if (!e.target.closest("#hallBtn")) return;
+  if (!hallReady()) return toast("투표를 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요");
   try {
     if (hallOn()) { await db.set("hall", null); return toast("명예의 전당을 학생 화면에서 숨겼어요"); }
     const data = hallData(hallHide());
@@ -656,8 +658,46 @@ $("#entryCodeSave").addEventListener("click", async () => {
   } catch (e) { writeError(e); }
 });
 
+/* 선생님 구경 주소: 열쇠(secret/guestKey)가 있으면 그 주소로 들어온 기기가 보기 전용으로 들어온다.
+   열쇠를 바꾸거나 없애면 전에 들어온 기기도 막힌다 */
+const guestKeyNow = () => (D.secret && D.secret.guestKey) || "";
+function renderGuest() {
+  const key = guestKeyNow();
+  $("#guestOn").hidden = !key;
+  $("#guestMake").hidden = !!key;
+  $("#guestUrl").value = key ? guestUrl(key) : "";
+  $("#guestCount").textContent = key ? `들어온 기기 ${fmt(Object.values(D.guests).filter((g) => g && g.key === key).length)}대` : "";
+}
+async function setGuestKey(key, done) {
+  try { await db.update({ "secret/guestKey": key, guests: null }); toast(done); }
+  catch (e) { writeError(e); }
+}
+$("#guestMake").addEventListener("click", () => setGuestKey(newGuestKey(), "구경 주소를 만들었어요. 복사해서 보내 주세요"));
+$("#guestCopy").addEventListener("click", async () => {
+  const box = $("#guestUrl");
+  try { await navigator.clipboard.writeText(box.value); toast("주소를 복사했어요. 메신저에 붙여 넣어 주세요"); }
+  catch { box.focus(); box.select(); toast("주소를 골라 뒀어요. Ctrl + C 를 눌러 복사해 주세요"); }
+});
+$("#guestNew").addEventListener("click", async () => {
+  const ok = await confirmDialog({
+    title: "새 구경 주소로 바꿀까요?",
+    body: "전에 보낸 주소는 쓸 수 없게 되고, 이미 들어온 선생님도 새 주소를 받아야 볼 수 있어요.",
+    confirmLabel: "새 주소로 바꾸기",
+  });
+  if (ok) setGuestKey(newGuestKey(), "새 주소로 바꿨어요. 다시 복사해서 보내 주세요");
+});
+$("#guestOff").addEventListener("click", async () => {
+  const ok = await confirmDialog({
+    title: "구경 주소를 없앨까요?",
+    body: "보낸 주소로 아무도 들어올 수 없게 돼요. 학생 입장에는 영향이 없고, 나중에 새 주소를 만들 수 있어요.",
+    confirmLabel: "주소 없애기", danger: true,
+  });
+  if (ok) setGuestKey(null, "구경 주소를 없앴어요");
+});
+
 function renderSettings() {
   renderEntryCode();
+  renderGuest();
   const s = D.settings;
   $$("#switches [data-key]").forEach((i) => (i.checked = !!s[i.dataset.key]));
   $$('#hideSeg input').forEach((r) => (r.checked = Number(r.value) === Number(s.reportHideCount)));

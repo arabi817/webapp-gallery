@@ -22,6 +22,7 @@ const thumbs = createThumbLoader(db);
 const S = {
   user: null,
   member: null, // 입장할 때 적은 반, 번호, 이름 (선생님은 null)
+  guest: false, // 선생님 구경 주소로 들어온 보기 전용 화면
   settings: { ...DEFAULT_SETTINGS },
   banned: parseBannedWords(DEFAULT_SETTINGS.bannedWords),
   works: null, hidden: {}, reactions: {}, comments: {}, myVotes: {}, reports: {},
@@ -42,45 +43,80 @@ let unsubs = [];
    secret/codes/{코드} = 반 은 코드를 아는 사람만 그 한 칸을 읽을 수 있다(목록은 못 봄). */
 const gate = $("#gate"), appEl = $("#app"), gateErr = $("[data-gate-error]");
 let current = null, joining = false;
+/* 선생님 구경 주소(#teacher=열쇠): 입장 코드 없이 보기 전용으로 들어온다. 쓰기는 규칙이 막는다.
+   열쇠는 주소창에 남기지 않는다 (교실 화면에 비치지 않게). 한 번 들어온 기기는 다음부터 열쇠 없이 들어온다 */
+const GUEST_HASH = /^#teacher=([A-Za-z0-9]{20})$/;
+const GUEST_GONE = "이 구경 주소는 이제 쓸 수 없어요. 전시관을 맡은 선생님께 새 주소를 받아 주세요.";
+let guestKey = (location.hash.match(GUEST_HASH) || [])[1] || "";
+let gateMsg = location.hash.startsWith("#teacher=") && !guestKey ? "선생님 구경 주소가 중간에 잘렸어요. 받은 주소를 끝까지 복사해서 다시 열어 주세요." : "";
+if (guestKey) history.replaceState(null, "", location.pathname + location.search);
+addEventListener("hashchange", () => { if (GUEST_HASH.test(location.hash)) location.reload(); });
+const denied = (e) => /permission/i.test(String((e && (e.code || e.message)) || ""));
+async function guestIn(user) {
+  const key = guestKey;
+  guestKey = "";
+  if (!key && !(await db.get("guests/" + user.uid).catch(() => null))) return false;
+  try {
+    if (key) await db.set("guests/" + user.uid, { key, at: db.TS });
+    await db.get("settings"); // 선생님이 주소를 바꿨으면 여기서 막힌다
+    return true;
+  } catch (e) {
+    if (!denied(e)) throw e;
+    gateMsg = GUEST_GONE;
+    return false;
+  }
+}
+const HERO_LEAD = $(".hero-lead").textContent;
+const HERO_LEAD_GUEST = "학생들이 제미나이 캔버스로 만든 웹앱을 전시하고 있어요. 작품을 누르고 '웹앱 열어보기'를 누르면 바로 써 볼 수 있어요.";
 function showGate(msg = "") {
   gate.hidden = false;
   appEl.hidden = true;
   gateErr.textContent = msg;
 }
-function enter(user, member) {
+function enter(user, member, guest = false) {
   if (current && current.uid === user.uid) return;
   if (current) stop(); // 다른 계정으로 바뀌었으면 이전 구독부터 끊는다
   current = user;
   S.member = member || null;
+  S.guest = guest;
+  document.body.classList.toggle("is-guest", guest);
   gate.hidden = true;
   appEl.hidden = false;
-  $("#logoutBtn").hidden = !!user.anonymous; // 학생은 로그아웃하면 계정을 잃으니 버튼을 숨긴다
-  $("#meChip").hidden = !S.member;
-  $("#meChip").textContent = S.member ? `${S.member.cls}반 ${S.member.num}번 ${S.member.name}` : "";
+  $("#logoutBtn").hidden = !!user.anonymous && !guest; // 학생은 로그아웃하면 계정을 잃으니 버튼을 숨긴다
+  $("#logoutBtn").textContent = guest ? "나가기" : "로그아웃";
+  $("#meChip").hidden = !S.member && !guest;
+  $("#meChip").textContent = guest ? "선생님 구경용" : S.member ? `${S.member.cls}반 ${S.member.num}번 ${S.member.name}` : "";
+  $(".hero-lead").textContent = guest ? HERO_LEAD_GUEST : HERO_LEAD;
   start(user);
 }
 auth.onChange(async (user) => {
   if (!user) {
     if (current) { current = null; stop(); }
-    showGate();
+    if (guestKey) {
+      try { await auth.signInAnon(); } // 끝나면 이 함수가 다시 불린다
+      catch (e) { console.error(e); guestKey = ""; showGate(joinErrorText(e)); }
+      return;
+    }
+    showGate(gateMsg);
     return;
   }
   if (joining || (current && current.uid === user.uid)) return;
   // 기다리는 사이 입장 처리가 끝났거나 계정이 바뀌었으면 이 결과는 버린다
   const stale = () => joining || (current && current.uid === user.uid) || !auth.current || auth.current.uid !== user.uid;
-  let m = null, admin = false;
+  let m = null, admin = false, guest = false;
   try {
     m = await db.get("members/" + user.uid);
     if (!m && !user.anonymous) admin = await auth.isAdmin(user);
+    if (!m && user.anonymous) guest = await guestIn(user);
   } catch (e) {
     console.error(e);
     if (!stale()) showGate("입장 정보를 확인하지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
     return;
   }
   if (stale()) return;
-  if (m || admin) return enter(user, m);
+  if (m || admin || guest) return enter(user, m, guest);
   if (!user.anonymous) { await auth.signOut(); return; } // 예전 구글 로그인은 정리하고 입장 화면으로
-  showGate(gateErr.textContent); // 이미 떠 있는 안내(예: 코드가 틀렸어요)는 지우지 않는다
+  showGate(gateMsg || gateErr.textContent); // 이미 떠 있는 안내(예: 코드가 틀렸어요)는 지우지 않는다
 });
 function joinErrorText(e) {
   const code = String((e && (e.code || e.message)) || "");
@@ -135,7 +171,12 @@ function start(user) {
 
   renderSkeleton();
   buildTabs();
-  const onErr = (e) => showLoadError(e);
+  const onErr = (e) => {
+    if (!S.guest || !denied(e)) return showLoadError(e);
+    current = null; // 구경하는 사이에 선생님이 주소를 바꿨다
+    stop();
+    showGate(GUEST_GONE);
+  };
   const sched = () => scheduleRender();
   unsubs = [
     db.listen("settings", (v) => {
@@ -170,7 +211,16 @@ function stop() {
   if ($("#heroHall")) $("#heroHall").innerHTML = "";
   heroHallSig = "";
 }
-$("#logoutBtn").addEventListener("click", () => auth.signOut());
+$("#logoutBtn").addEventListener("click", async () => {
+  if (S.guest) {
+    const id = uid();
+    gateMsg = "";
+    current = null;
+    stop();
+    await db.remove("guests/" + id).catch(() => {});
+  }
+  auth.signOut();
+});
 
 /* 전시관 QR (교실 화면에 띄우는 용도) */
 const qrSheet = $("#qrSheet");
@@ -403,7 +453,7 @@ function emptyHTML() {
   const q = S.query.trim();
   if (q) return `<li class="empty"><div class="empty-icon">${ICON.search}</div>
     <h2>'${esc(q)}'와 맞는 작품이 없어요</h2><p>제목이나 이름을 조금 다르게 적어 보거나, 반 탭을 "전체"로 바꿔 보세요.</p></li>`;
-  const canUpload = S.settings.submitOpen && myWorks().length < WORKS_PER_STUDENT;
+  const canUpload = !S.guest && S.settings.submitOpen && myWorks().length < WORKS_PER_STUDENT;
   return `<li class="empty"><div class="empty-icon">${ICON.grid}</div>
     <h2>${S.cls ? tabName(S.cls) + " 작품이 아직 없어요" : "아직 전시된 작품이 없어요"}</h2>
     <p>${S.cls === ANON_TAB ? "올릴 때 '익명으로 올리기'에 체크한 작품이 여기에 걸려요." : canUpload ? "첫 번째로 작품을 걸어 볼까요?" : "친구들이 작품을 올리면 여기에 걸려요."}</p>
@@ -537,7 +587,7 @@ function openDetail(id) {
         </div>
         <div class="detail-side">
           <section aria-labelledby="dStickerTitle">
-            <h3 class="section-title" id="dStickerTitle">스티커 붙이기</h3>
+            <h3 class="section-title" id="dStickerTitle">${S.guest ? "받은 스티커" : "스티커 붙이기"}</h3>
             <div class="stickers" id="dStickers"></div>
           </section>
           <section aria-labelledby="dCommentTitle">
@@ -549,7 +599,7 @@ function openDetail(id) {
               </div>
               <button type="submit" class="dt-btn dt-btn--weak" id="dSend">남기기</button>
             </form>
-            <p class="vote-hint">댓글은 친구들에게 '익명의 관람객'으로 보여요. 선생님은 누가 썼는지 볼 수 있어요.</p>
+            <p class="vote-hint comment-note">댓글은 친구들에게 '익명의 관람객'으로 보여요. 선생님은 누가 썼는지 볼 수 있어요.</p>
             <ul class="comments" id="dComments"></ul>
           </section>
         </div>
@@ -604,7 +654,8 @@ function renderDetailLive() {
   if (mine) vb.removeAttribute("aria-pressed"); else vb.setAttribute("aria-pressed", String(voted));
   vb.disabled = mine ? !s.submitOpen : !s.votingOpen;
   vb.innerHTML = mine ? `${ICON.edit}내 작품 고치기` : voted ? `${ICON.starFill}투표했어요` : `${ICON.star}투표하기`;
-  $("#dVoteHint").textContent = mine
+  $("#dVoteHint").textContent = S.guest ? "구경용 화면이라 보기만 할 수 있어요."
+    : mine
     ? (s.submitOpen ? "제목, 소개, 링크, 스크린샷을 고칠 수 있어요. 내 작품에는 투표할 수 없어요." : "지금은 작품을 고칠 수 없어요. 내 작품에는 투표할 수 없어요.")
     : !s.votingOpen ? "지금은 투표 시간이 아니에요."
     : voted ? "한 번 더 누르면 투표를 취소해요."
@@ -615,7 +666,7 @@ function renderDetailLive() {
   const c = countReactions(r);
   $("#dStickers").innerHTML = REACTIONS.map(({ key, label }) => {
     const on = !!(r[key] && r[key][uid()]);
-    return `<button type="button" class="sticker" data-key="${key}" aria-pressed="${on}" aria-label="${label} ${c[key]}개">${ICON[key]}<span>${label}</span><span class="count">${fmt(c[key])}</span></button>`;
+    return `<button type="button" class="sticker" ${S.guest ? "disabled" : ""} data-key="${key}" aria-pressed="${on}" aria-label="${label} ${c[key]}개">${ICON[key]}<span>${label}</span><span class="count">${fmt(c[key])}</span></button>`;
   }).join("");
 
   // 댓글 쓰기 가능 여부
@@ -637,7 +688,7 @@ function renderComments() {
     .sort((a, b) => (b.ts || 0) - (a.ts || 0));
   $("#dCommentN").textContent = list.length ? `${list.length}개` : "";
   if (!list.length) {
-    ul.innerHTML = `<li class="vote-hint">아직 댓글이 없어요. 첫 응원을 남겨 볼까요?</li>`;
+    ul.innerHTML = `<li class="vote-hint">아직 댓글이 없어요.${S.guest ? "" : " 첫 응원을 남겨 볼까요?"}</li>`;
     return;
   }
   ul.innerHTML = list.map((c) => {

@@ -180,7 +180,8 @@ async function createDemoBackend(role) {
     return true;
   };
   function notify(paths) {
-    for (const l of listeners) {
+    for (const l of [...listeners]) {
+      if (!canRead(l.path)) { listeners.delete(l); l.onError && l.onError(permission()); continue; }
       if (!paths || paths.some((p) => overlaps(p, l.path))) {
         const v = getAt(l.path);
         l.cb(v == null ? null : structuredClone(v));
@@ -193,6 +194,15 @@ async function createDemoBackend(role) {
     notify(null);
   });
 
+  // 읽기 규칙 흉내: 입장한 학생, 관리 선생님, 구경 주소로 들어온 기기만 전시 데이터를 읽는다
+  const GALLERY = ["settings", "works", "thumbs", "hidden", "hall", "reactions", "comments", "reports"];
+  function canRead(path) {
+    if (user && isAdminEmail(user.email)) return true;
+    const root = split(path)[0];
+    if (!GALLERY.includes(root)) return root !== "secret" || split(path).length === 3;
+    const g = user && getAt("guests/" + user.uid);
+    return !!user && (!!getAt("members/" + user.uid) || !!(g && g.key && g.key === getAt("secret/guestKey")));
+  }
   // 데모용 간단한 규칙 흉내 (진짜 규칙은 database.rules.json). pending 은 한 번에 쓰는 다른 칸들
   function check(path, val, user, pending = { [path]: val }) {
     if (!user) throw permission();
@@ -206,6 +216,12 @@ async function createDemoBackend(role) {
       const ok = k[1] === user.uid && k.length === 2 && val && typeof val.code === "string"
         && /^[A-Z0-9]{6,20}$/.test(val.code) && getAt("secret/codes/" + val.code) === val.cls;
       if (!ok) throw permission();
+      return;
+    }
+    // 선생님 구경 주소: 내 칸에 맞는 열쇠를 적거나, 내 칸을 지우는 것만 된다
+    if (k[0] === "guests") {
+      const key = getAt("secret/guestKey");
+      if (k[1] !== user.uid || k.length !== 2 || (val != null && (!key || val.key !== key))) throw permission();
       return;
     }
     if (!getAt("members/" + user.uid)) throw permission();
@@ -288,13 +304,13 @@ async function createDemoBackend(role) {
       async isAdmin(u) { return !!u && isAdminEmail(u.email); },
     },
     db: {
-      listen(path, cb) {
-        const l = { path, cb };
+      listen(path, cb, onError) {
+        const l = { path, cb, onError };
         listeners.add(l);
-        setTimeout(() => { if (listeners.has(l)) { const v = getAt(path); cb(v == null ? null : structuredClone(v)); } }, 30);
+        setTimeout(() => { if (listeners.has(l)) { if (!canRead(path)) { listeners.delete(l); onError && onError(permission()); return; } const v = getAt(path); cb(v == null ? null : structuredClone(v)); } }, 30);
         return () => listeners.delete(l);
       },
-      async get(path) { await wait(40); const v = getAt(path); return v == null ? null : structuredClone(v); },
+      async get(path) { await wait(40); if (!canRead(path)) throw permission(); const v = getAt(path); return v == null ? null : structuredClone(v); },
       async set(path, val) { await wait(); check(path, val, user); setAt(path, val); saveTree(); notify([path]); },
       async update(updates) {
         await wait();
