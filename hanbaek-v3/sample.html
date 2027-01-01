@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>한백 · 주유 명세서 시안</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #172f43;
+      background: #f4f6f8;
+      font:
+        15px/1.5 system-ui,
+        "Apple SD Gothic Neo",
+        sans-serif;
+      letter-spacing: -0.025em;
+      font-variant-numeric: tabular-nums;
+    }
+    header {
+      background: #163550;
+      color: white;
+    }
+    header div,
+    main {
+      max-width: 900px;
+      margin: auto;
+    }
+    header div,
+    .line,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    header div {
+      padding: 17px 24px;
+    }
+    header b {
+      letter-spacing: 0.04em;
+    }
+    a {
+      color: inherit;
+      font-size: 14px;
+    }
+    main {
+      background: white;
+      padding: 32px;
+      margin: 26px auto;
+      border: 1px solid #dce2e8;
+    }
+    h1 {
+      font-size: 24px;
+      margin: 5px 0;
+    }
+    small,
+    p {
+      font-size: 13px;
+      color: #576b7c;
+    }
+    p {
+      margin: 8px 0 20px;
+    }
+    .tag {
+      color: #795015;
+      background: #fff4d9;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    section {
+      border-block: 1px solid #ccd7df;
+      border-top: 2px solid #183956;
+      padding: 18px 0;
+      margin: 20px 0;
+    }
+    strong {
+      font-size: 29px;
+      display: block;
+      letter-spacing: -0.04em;
+    }
+    #status {
+      color: #0b6957;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .summary {
+      text-align: right;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      text-align: left;
+    }
+    th {
+      background: #f2f5f7;
+      color: #4b6073;
+      font-size: 13px;
+    }
+    td,
+    th {
+      padding: 12px 9px;
+      border-bottom: 1px solid #e2e8ed;
+    }
+    td:nth-child(4),
+    th:nth-child(4) {
+      text-align: right;
+      font-weight: 650;
+    }
+    td:last-child,
+    th:last-child {
+      text-align: center;
+    }
+    select,
+    button {
+      font: inherit;
+      border: 1px solid #ccd5de;
+      border-radius: 5px;
+      background: white;
+      color: inherit;
+      padding: 9px;
+      cursor: pointer;
+    }
+    select {
+      font-size: 16px;
+      min-height: 44px;
+    }
+    select:invalid {
+      color: #98470d;
+      border-color: #d59a64;
+      background: #fffbf3;
+    }
+    button {
+      padding: 10px 15px;
+    }
+    #review {
+      background: #173b5a;
+      color: white;
+      border: 0;
+    }
+    #review:disabled {
+      background: #e4e9ed;
+      color: #566675;
+      cursor: default;
+    }
+    footer {
+      margin-top: 22px;
+    }
+    #hint {
+      font-size: 14px;
+      color: #8a490c;
+    }
+    #hint.done {
+      color: #096856;
+    }
+    @media (max-width: 650px) {
+      body {
+        background: white;
+      }
+      header div,
+      main {
+        padding: 16px 18px;
+      }
+      main {
+        margin: 0;
+        border: 0;
+      }
+      h1 {
+        font-size: 21px;
+      }
+      strong {
+        font-size: 25px;
+      }
+      table,
+      tbody {
+        display: block;
+      }
+      thead {
+        display: none;
+      }
+      tr {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        padding: 12px 0;
+        border-bottom: 1px solid #dee6ed;
+        gap: 3px;
+      }
+      td {
+        padding: 0;
+        border: none;
+      }
+      td:first-child {
+        grid-row: 2;
+        grid-column: 1;
+        color: #596c7b;
+        font-size: 13px;
+      }
+      td:nth-child(2) {
+        grid-column: 1;
+        grid-row: 1;
+        font-weight: 650;
+      }
+      td:nth-child(3) {
+        grid-column: 1;
+        grid-row: 3;
+        color: #596c7b;
+        font-size: 13px;
+      }
+      td:nth-child(4) {
+        grid-row: 1;
+        grid-column: 2;
+      }
+      td:last-child {
+        grid-row: 2/4;
+        grid-column: 2;
+        text-align: right;
+      }
+      section {
+        margin-bottom: 12px;
+      }
+      p {
+        margin-bottom: 8px;
+      }
+    }
+  </style>
+  <header>
+    <div><b>HANBAEK</b><a href="./">정산 시스템으로 이동 →</a></div>
+  </header>
+  <main>
+    <div class="line">
+      <small>2027년 1월 · 계약 주유소</small
+      ><span class="tag">가상 명세서</span>
+    </div>
+    <h1>계약 주유소 거래명세서</h1>
+    <p>한백 귀중　 2027.01.01 – 01.31</p>
+    <section class="line">
+      <div><small>주유소 청구액</small><strong>438,500원</strong></div>
+      <div class="summary">
+        <b id="status"></b><br /><small id="total"></small>
+      </div>
+    </section>
+    <div class="line">
+      <b>주유 내역</b><span id="hint" role="status"></span>
+    </div>
+    <p>
+      차량 번호를 보고 담당 직원을 지정해 보세요. 시안의 변경 내용은 실제 정산에
+      저장되지 않습니다.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>주유일</th>
+          <th>차량 번호</th>
+          <th>유종 · 수량</th>
+          <th>금액</th>
+          <th>담당 직원</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <footer>
+      <button id="reset">처음으로</button
+      ><button id="review">검토 완료 체험</button>
+    </footer>
+  </main>
+  <script>
+    const rows = [
+      ["03", "81가 4261", "경유 · 50L", 78500, ""],
+      ["06", "12나 3108", "휘발유 · 40L", 68000, "김민준"],
+      ["10", "93다 2054", "경유 · 60L", 94200, "박준호"],
+      ["15", "81가 4261", "경유 · 40L", 62800, "이서연"],
+      ["20", "12나 3108", "휘발유 · 35L", 59500, "김민준"],
+      ["26", "93다 2054", "경유 · 50L", 75500, "박준호"],
+    ];
+    const find = (s) => document.querySelector(s),
+      sum = rows.reduce((a, r) => a + r[3], 0),
+      money = (n) => n.toLocaleString("ko-KR") + "원",
+      hint = find("#hint"),
+      review = find("#review");
+    find("#total").textContent = rows.length + "건 · " + money(sum);
+    find("#status").textContent =
+      sum === 438500 ? "✓ 합계 일치" : "금액 확인 필요";
+    function refresh() {
+      const n = document.querySelectorAll("select:invalid").length;
+      hint.textContent = n ? "직원 미지정 " + n + "건" : "직원 지정 완료";
+      hint.className = n ? "" : "done";
+      review.disabled = !!n || sum !== 438500;
+    }
+    function render() {
+      find("tbody").innerHTML = rows
+        .map(
+          ([day, car, oil, price, name]) =>
+            "<tr><td>01." +
+            day +
+            "</td><td>" +
+            car +
+            "</td><td>" +
+            oil +
+            "</td><td>" +
+            money(price) +
+            '</td><td><select required aria-label="1월 ' +
+            day +
+            '일 담당 직원"><option value="">직원 선택</option>' +
+            ["김민준", "이서연", "박준호", "최지훈"]
+              .map(
+                (x) =>
+                  "<option " +
+                  (x === name ? "selected" : "") +
+                  ">" +
+                  x +
+                  "</option>",
+              )
+              .join("") +
+            "</select></td></tr>",
+        )
+        .join("");
+      review.textContent = "검토 완료 체험";
+      refresh();
+    }
+    find("tbody").onchange = refresh;
+    find("#reset").onclick = render;
+    review.onclick = () => {
+      document.querySelectorAll("select").forEach((x) => (x.disabled = true));
+      hint.textContent = "6건 검토 완료";
+      review.disabled = true;
+      review.textContent = "검토 완료 · 시연용";
+      window.scrollTo(0, 0);
+    };
+    render();
+  </script>
+</html>
